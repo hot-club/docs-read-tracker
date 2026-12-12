@@ -1,0 +1,17 @@
+{
+  "name": "docs-read-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chrome extension to track which documentation pages you have read and what changed since.",
+  "type": "module",
+  "scripts": {
+    "icons": "python3 scripts/make-icons.py extension/icons",
+    "test:unit": "node --test tests/unit/*.test.js",
+    "test:e2e": "playwright test",
+    "test": "npm run test:unit && npm run test:e2e",
+    "zip": "python3 scripts/build-zip.py"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

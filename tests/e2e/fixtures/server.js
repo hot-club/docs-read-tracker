@@ -1,0 +1,30 @@
+import http from 'node:http';
+
+// Tiny docs site whose content can be switched between versions during a test.
+export function startDocsServer() {
+  const state = { version: 1 };
+  const page = (v) => `<!doctype html><html><head><title>Getting started · Example Docs</title></head><body>
+<header><nav><a href="/">Home</a> <a href="/docs/api/">API</a></nav></header>
+<main><article>
+  <h1>Getting started</h1>
+  <p>This guide explains how to install the Example SDK and make your first request.</p>
+  <h2>Install</h2>
+  <p>${v === 1 ? 'Install the package with npm install example-sdk' : 'Install the package with pnpm add example-sdk'}</p>
+  <pre><code>import { Client } from 'example-sdk';</code></pre>
+  <h2>Usage</h2>
+  <ul><li>Create a client.</li><li>Call client.fetch().</li></ul>
+  ${v === 2 ? '<h2>Rate limits</h2><p>Requests are limited to 100 per minute per API key.</p>' : ''}
+  <p>${v === 1 ? 'Legacy callbacks are still supported.' : ''}</p>
+</article></main>
+<footer>Copyright Example</footer>
+</body></html>`;
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(page(state.version));
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve({ state, origin: `http://127.0.0.1:${server.address().port}`, close: () => server.close() });
+    });
+  });
+}

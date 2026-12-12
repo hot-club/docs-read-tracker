@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Docs Read Tracker</title>
+  <link rel="stylesheet" href="sidepanel.css">
+  <script type="module" src="sidepanel.js"></script>
+</head>
+<body>
+  <header class="top">
+    <p class="site" id="site"></p>
+    <h1 class="title" id="page-title">Docs Read Tracker</h1>
+  </header>
+
+  <main>
+    <section class="card" id="status" aria-live="polite">
+      <p class="status-line"><span class="dot" id="status-dot"></span><strong id="status-text">Loading…</strong></p>
+      <p class="muted" id="status-detail"></p>
+      <div class="actions" id="actions"></div>
+    </section>
+
+    <section id="diff-section" hidden>
+      <div class="diff-head">
+        <h2>Changes since your last read</h2>
+        <label class="toggle"><input type="checkbox" id="only-changes" checked> Changes only</label>
+      </div>
+      <p class="summary" id="diff-summary"></p>
+      <div class="diff" id="diff"></div>
+    </section>
+
+    <section id="site-section" hidden>
+      <h2 id="site-heading">Pages read on this site</h2>
+      <p class="muted small">Status reflects your last visit to each page.</p>
+      <ul class="pages" id="pages"></ul>
+    </section>
+  </main>
+
+  <footer class="bottom">
+    <button type="button" class="link" id="export">Export data</button>
+    <button type="button" class="link" id="untrack" hidden>Stop tracking this site</button>
+  </footer>
+</body>
+</html>
