@@ -35,12 +35,14 @@ A Chrome extension (Manifest V3) that keeps track of which documentation pages y
 
   ![Highlighted text on a docs page](docs/page-highlights.png)
 
-- **Marks in the site's menu.** In the site's own sidebar and navigation menus, links to pages you have read get a green `✓`, and links to pages that changed since you read them get an orange `↻`, partly read pages get a blue `◐`, and dismissed pages get a grey `✗`. Each status has its own shape, not only its own colour, a label for screen readers, and a lighter palette on dark-themed sites. **What the marks mean** at the bottom of the side panel explains them. Marks update as soon as you mark a page as read, and also on links the site renders later (collapsed sections, single-page docs apps). You can turn this off in the side panel.
+- **Marks in the site's menu.** In the site's own sidebar and navigation menus, links to pages you have read get a green `✓`, and links to pages that changed since you read them get an orange `↻`, partly read pages get a blue `◐`, and dismissed pages get a grey `✗`. Each status has its own shape, not only its own colour, a label for screen readers, and a lighter palette on dark-themed sites. **What the marks mean** at the bottom of the side panel explains them. Marks update as soon as you mark a page as read, and also on links the site renders later (collapsed sections, single-page docs apps). You can turn this off in **Settings**.
 
   ![Site sidebar with a changed page marked](docs/sidebar-marks.png)
 
 - **Reading list per site.** Lists every page you have read on the current site, with its status and the date you last read it.
-- **Export.** Downloads all your data as JSON.
+- **Settings page.** Turn each feature on or off: marks in the site's menu, sections, highlights and Read later. A feature you turn off disappears from the side panel, the pages, the right-click menu and its keyboard shortcut; its data is kept, so turning it back on brings everything back. The page also lists the tracked sites (with **Stop tracking**), the keyboard shortcuts, and **Export data**, which downloads all your data as JSON. Open it with **Settings** at the bottom of the side panel, or right-click the extension icon › **Options**.
+
+  ![Settings page with the feature switches](docs/options.png)
 
 URLs are normalized, so `…/guide/intro`, `…/guide/intro/`, `…/guide/intro#setup` and `…/guide/intro?utm_source=x` all count as the same page.
 
@@ -52,7 +54,7 @@ URLs are normalized, so `…/guide/intro`, `…/guide/intro/`, `…/guide/intro#
 4. Click **Load unpacked** and select the unzipped folder, or the `extension/` folder of the repository.
 5. Pin **Docs Read Tracker** to the toolbar.
 
-Requires Chrome 116 or later.
+Requires Chrome 116 or later. It also works in Brave: load it from `brave://extensions` the same way.
 
 ## Usage
 
@@ -63,10 +65,11 @@ Requires Chrome 116 or later.
 5. Not interested in a page? Click **Dismiss**.
 6. On long pages, tick the sections you have read as you go. The page shows as partly read (`◐`) until you mark it as read.
 7. Highlight anything you want to remember: select it and press `Alt+Shift+H` (or use the side panel or the right-click menu).
-8. Use the site's sidebar as a map: `✓` means read, `↻` means changed since you read it, `◐` means partly read, `✗` means dismissed, `⚑` means flagged to read later. To hide these marks, clear **Show marks in the site's menu** at the bottom of the side panel.
+8. Use the site's sidebar as a map: `✓` means read, `↻` means changed since you read it, `◐` means partly read, `✗` means dismissed, `⚑` means flagged to read later. To hide these marks, turn off **Marks in the site's menu** in **Settings**.
 9. Flag pages to come back to with **Read later** or `Alt+Shift+L`, or right-click their link in the site's menu. The side panel lists them first whenever you visit the site.
+10. Don't use some feature? Turn it off in **Settings** (bottom of the side panel).
 
-To stop tracking a site, click **Stop tracking this site** at the bottom of the side panel. This revokes the permission for that site. Your saved pages for the site are kept.
+To stop tracking a site, click **Stop tracking this site** at the bottom of the side panel, or **Stop tracking** next to it in **Settings**. This revokes the permission for that site. Your saved pages for the site are kept.
 
 ## Permissions
 
@@ -94,7 +97,7 @@ npm run zip       # builds dist/docs-read-tracker-<version>.zip for the Chrome W
 npm run icons     # regenerates the PNG icons (Python 3, no dependencies)
 ```
 
-The end-to-end tests run a local docs site, mark a page as read, change the site's content, and check the badge, the diff, the reading list, the marks in the site's sidebar, dismissed pages, section marks, partly read pages and highlights. Permission prompts cannot be clicked in automation, so the test copy of the extension pre-grants `http://127.0.0.1/*`.
+The end-to-end tests run a local docs site, mark a page as read, change the site's content, and check the badge, the diff, the reading list, the marks in the site's sidebar, dismissed pages, section marks, partly read pages, highlights, Read later and the Settings page. Permission prompts cannot be clicked in automation, so the test copy of the extension pre-grants `http://127.0.0.1/*`.
 
 Regenerate the README screenshots with `SCREENSHOT=1 npx playwright test`.
 
@@ -113,6 +116,7 @@ extension/
   src/lib/highlights.js      highlights: capture, re-anchoring and painting (CSS Custom Highlight API)
   src/lib/marks.js           read/changed marks on links in the site's menus (injected with chrome.scripting)
   src/sidepanel/             side panel UI
+  src/options/               Settings page: feature switches, tracked sites, shortcuts, export
 tests/unit/                  node:test unit tests
 tests/e2e/                   Playwright end-to-end tests
 scripts/                     icon generator and ZIP build (Python 3)

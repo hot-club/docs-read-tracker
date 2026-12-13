@@ -1,7 +1,7 @@
 import { originOf, normalizeUrl, originPattern } from '../lib/url.js';
 import {
-  addSite, removeSite, dismissPage, undismissPage, isTracked, getPage, getIndex, savePage, setPageStatus, forgetPage, exportAll, hashBlocks,
-  getSettings, setSettings, getHighlights, removeHighlight, getSectionMarks, setSectionMark,
+  addSite, removeSite, dismissPage, undismissPage, isTracked, getPage, getIndex, savePage, setPageStatus, forgetPage, hashBlocks,
+  getSettings, getHighlights, removeHighlight, getSectionMarks, setSectionMark,
   getReadLater, setReadLater, toggleReadLater,
 } from '../lib/store.js';
 import { extractFromTab } from '../lib/extract.js';
@@ -10,6 +10,7 @@ import { setBadge } from '../lib/badge.js';
 import { splitSections, sectionStatuses, markSectionsInTab } from '../lib/sections.js';
 import { applyHighlights, scrollToHighlight, highlightSelection } from '../lib/highlights.js';
 import { siteSuffix, shortTitle } from '../lib/titles.js';
+import { DEFAULT_SETTINGS } from '../lib/store.js';
 
 // ?tabId=N pins the panel to one tab (used by the automated tests).
 const params = new URLSearchParams(location.search);
@@ -38,6 +39,7 @@ let laterShowAll = false;
 let shortcuts = {}; // command name -> shortcut, e.g. { 'toggle-read-later': '⌥⇧L' }
 
 let state = { tab: null, origin: null, key: null, content: null, hash: null, rec: null, suffix: '' };
+let settings = { ...DEFAULT_SETTINGS }; // which features are on (Settings page)
 /** A page title without the site's name repeated at the end. */
 const nice = (title) => shortTitle(title, state.suffix);
 let seq = 0;
@@ -82,8 +84,10 @@ function setStatus(kind, text, detail = '', actions = [], secondary = []) {
 
 async function refresh() {
   const my = ++seq;
-  const tab = await targetTab().catch(() => null);
+  const [tab, current] = await Promise.all([targetTab().catch(() => null), getSettings()]);
   if (my !== seq) return;
+  settings = current;
+  applyFeatureVisibility();
   state = { tab, origin: originOf(tab?.url), key: normalizeUrl(tab?.url ?? ''), content: null, hash: null, rec: null, suffix: '' };
 
   $('diff-section').hidden = true;
@@ -120,8 +124,8 @@ async function refresh() {
   state.suffix = siteSuffix(Object.values(titles));
   $('page-title').textContent = nice(tab.title) || 'Docs Read Tracker';
   setStatus('', 'Reading the page…');
-  renderHighlights();
-  renderLater();
+  if (settings.highlights) renderHighlights();
+  if (settings.readLater) renderLater();
   try {
     state.content = await extractFromTab(tab.id);
   } catch (e) {
@@ -229,7 +233,10 @@ function renderUnread(marked, done = 0, total = 0) {
 
 async function renderSiteList() {
   const idx = await getIndex(state.origin);
-  const entries = Object.entries(idx).sort((a, b) => b[1].readAt - a[1].readAt); // most recent first
+  const entries = Object.entries(idx)
+    // "Partly read" comes from ticked sections: those pages are not listed while that feature is off.
+    .filter(([, v]) => v.status !== 'partial' || settings.sections)
+    .sort((a, b) => b[1].readAt - a[1].readAt); // most recent first
   const count = (st) => entries.filter(([, v]) => v.status === st).length;
   const parts = [`${count('read') + count('changed')} read`];
   if (count('changed')) parts.push(`${count('changed')} changed`);
@@ -268,6 +275,10 @@ async function renderSiteList() {
 async function renderSections() {
   const my = seq;
   const { tab, key, content } = state;
+  if (!settings.sections) {
+    if (!state.rec) renderUnread(0);
+    return;
+  }
   const sections = splitSections(content.blocks);
   if (sections.length < 2) {
     if (!state.rec) renderUnread(Object.keys(await getSectionMarks(key)).length);
@@ -326,7 +337,7 @@ async function renderLater() {
   const my = seq;
   const { origin, key } = state;
   const [all, idx] = await Promise.all([getReadLater(origin), getIndex(origin), shortcutsReady]);
-  if (my !== seq) return;
+  if (my !== seq || !settings.readLater) return;
 
   state.later = Boolean(all[key]);
   const toggle = $('later-toggle');
@@ -404,7 +415,7 @@ async function renderHighlights() {
   const all = await getHighlights(origin);
   const items = all[key]?.items ?? [];
   const found = items.length ? await applyHighlights(tab.id, items).catch(() => null) : {};
-  if (my !== seq) return;
+  if (my !== seq || !settings.highlights) return;
 
   if (pendingScroll && pendingScroll.url === key) {
     scrollToHighlight(tab.id, pendingScroll.item).catch(() => {});
@@ -471,10 +482,14 @@ $('hl-add').addEventListener('click', async () => {
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && state.origin && `hl:${state.origin}` in changes) renderHighlights();
+  if (area === 'local' && 'settings' in changes) {
+    refresh();
+    return;
+  }
+  if (area === 'local' && state.origin && `hl:${state.origin}` in changes && settings.highlights) renderHighlights();
   if (area === 'local' && state.origin && `index:${state.origin}` in changes && state.content) renderSiteList();
   if (area === 'local' && state.origin && (`later:${state.origin}` in changes || `index:${state.origin}` in changes)
-    && !$('untrack').hidden) {
+    && !$('untrack').hidden && settings.readLater) {
     // Don't rebuild the list under the cursor while a note is being typed.
     if (!document.activeElement?.classList.contains('note')) renderLater();
   }
@@ -530,16 +545,12 @@ $('untrack').addEventListener('click', async () => {
   await refresh();
 });
 
-$('export').addEventListener('click', async () => {
-  const data = await exportAll();
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const a = el('a', { href: URL.createObjectURL(blob), download: `docs-read-tracker-${new Date().toISOString().slice(0, 10)}.json` });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
-});
+$('open-settings').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
-$('mark-links').addEventListener('change', (e) => setSettings({ markLinks: e.target.checked }));
-getSettings().then((s) => { $('mark-links').checked = s.markLinks; });
+/** Features switched off in Settings leave no trace in the panel: no section, button or legend row. */
+function applyFeatureVisibility() {
+  for (const node of document.querySelectorAll('[data-feature]')) node.hidden = !settings[node.dataset.feature];
+}
 
 $('only-changes').addEventListener('change', () => state.rec && state.content && renderDiff());
 

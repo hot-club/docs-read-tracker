@@ -3,7 +3,7 @@
 //   index:<origin>   -> { [pageKey]: { title, readAt, status, sections?, total? } }
 //                     (small, for lists; status read|changed|dismissed|partial — partial = no snapshot, some sections marked)
 //   page:<pageKey>   -> full snapshot { url, title, blocks, hash, readAt, firstReadAt, readCount, status, checkedAt }
-//   settings         -> { markLinks }
+//   settings         -> feature switches, see DEFAULT_SETTINGS
 //   hl:<origin>      -> highlights per page (see below)
 //   sec:<pageKey>    -> sections of a page marked as read (see below)
 //   later:<origin>   -> pages flagged "read later" (see below)
@@ -135,8 +135,13 @@ export async function hashBlocks(blocks) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// settings -> { markLinks: boolean }
-const DEFAULT_SETTINGS = { markLinks: true };
+// settings -> which features are on. Turning one off hides it everywhere; its data is kept.
+export const DEFAULT_SETTINGS = {
+  markLinks: true, // marks in the site's own menu
+  sections: true, // tick sections one by one; "partly read" pages
+  highlights: true, // highlight text on the page
+  readLater: true, // flag pages to read later
+};
 
 export async function getSettings() {
   const { settings = {} } = await chrome.storage.local.get('settings');

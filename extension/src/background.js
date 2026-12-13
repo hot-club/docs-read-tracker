@@ -26,7 +26,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if ('sites' in changes) syncMenu();
   // Read/changed pages or the setting changed: refresh the menu marks in open tabs of that site.
-  if ('settings' in changes) refreshTabs(null, markSiteLinks);
+  if ('settings' in changes) {
+    syncMenu();
+    refreshTabs(null, markSiteLinks);
+    refreshTabs(null, paintHighlights);
+    refreshTabs(null, (tabId, url) => paintSections(tabId, url));
+  }
   for (const k of Object.keys(changes)) {
     if (k.startsWith('index:')) refreshTabs(k.slice(6), markSiteLinks);
     if (k.startsWith('later:')) refreshTabs(k.slice(6), markSiteLinks);
@@ -65,9 +70,11 @@ async function toggleLaterFromLink(tab, linkUrl) {
   }).catch(() => []);
   await toggleReadLater(url, title || '');
 }
-chrome.commands.onCommand.addListener((command, tab) => {
-  if (command === 'highlight-selection' && tab) highlightSelection(tab).catch((e) => console.warn('highlight', e));
-  if (command === 'toggle-read-later' && tab) toggleLaterForTab(tab).catch((e) => console.warn('read later', e));
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (!tab) return;
+  const settings = await getSettings();
+  if (command === 'highlight-selection' && settings.highlights) highlightSelection(tab).catch((e) => console.warn('highlight', e));
+  if (command === 'toggle-read-later' && settings.readLater) toggleLaterForTab(tab).catch((e) => console.warn('read later', e));
 });
 
 /** Keyboard shortcut: flag (or unflag) the page open in the tab. */
@@ -77,20 +84,25 @@ async function toggleLaterForTab(tab) {
   await toggleReadLater(url, tab.title || '');
 }
 
-/** Show "Highlight selection" in the right-click menu only on tracked sites. */
+/** Right-click menu items, only on tracked sites and only for the features that are on. */
 let menuSync = Promise.resolve();
 function syncMenu() {
   menuSync = menuSync.then(async () => {
-    const patterns = Object.keys(await getSites()).map(originPattern);
+    const [sites, settings] = await Promise.all([getSites(), getSettings()]);
+    const patterns = Object.keys(sites).map(originPattern);
     await chrome.contextMenus.removeAll();
     if (!patterns.length) return;
-    await chrome.contextMenus.create({
-      id: MENU_ID, title: 'Highlight selection', contexts: ['selection'], documentUrlPatterns: patterns,
-    });
-    await chrome.contextMenus.create({
-      id: LATER_MENU_ID, title: 'Read later: flag / unflag this page', contexts: ['link'],
-      documentUrlPatterns: patterns, targetUrlPatterns: patterns,
-    });
+    if (settings.highlights) {
+      await chrome.contextMenus.create({
+        id: MENU_ID, title: 'Highlight selection', contexts: ['selection'], documentUrlPatterns: patterns,
+      });
+    }
+    if (settings.readLater) {
+      await chrome.contextMenus.create({
+        id: LATER_MENU_ID, title: 'Read later: flag / unflag this page', contexts: ['link'],
+        documentUrlPatterns: patterns, targetUrlPatterns: patterns,
+      });
+    }
   }).catch((e) => console.warn('syncMenu', e));
   return menuSync;
 }
@@ -103,9 +115,9 @@ async function checkTab(tabId, url) {
   paintHighlights(tabId, url).catch((e) => console.warn('paintHighlights', e));
 
   const key = normalizeUrl(url);
-  const [rec, secMarks] = await Promise.all([getPage(key), getSectionMarks(key)]);
+  const [rec, secMarks, settings] = await Promise.all([getPage(key), getSectionMarks(key), getSettings()]);
   if (rec?.status === 'dismissed') return setBadge(tabId, 'dismissed');
-  const hasSections = Object.keys(secMarks).length > 0;
+  const hasSections = settings.sections && Object.keys(secMarks).length > 0;
   if (!rec) await setBadge(tabId, hasSections ? 'partial' : 'unread');
   if (!rec && !hasSections) return;
 
@@ -128,13 +140,16 @@ async function checkTab(tabId, url) {
 
 /** Mark read/changed pages in the navigation of one tab. */
 async function markSiteLinks(tabId, url) {
-  const { markLinks } = await getSettings();
+  const settings = await getSettings();
   const statuses = {};
   const later = {};
-  if (markLinks) {
+  if (settings.markLinks) {
     const origin = originOf(url);
-    const [idx, lat] = await Promise.all([getIndex(origin), getReadLater(origin)]);
-    for (const [u, v] of Object.entries(idx)) statuses[u] = v.status;
+    const [idx, lat] = await Promise.all([getIndex(origin), settings.readLater ? getReadLater(origin) : {}]);
+    for (const [u, v] of Object.entries(idx)) {
+      // "Partly read" comes from ticked sections: hidden while that feature is off.
+      if (v.status !== 'partial' || settings.sections) statuses[u] = v.status;
+    }
     for (const u of Object.keys(lat)) later[u] = true;
   }
   await markTab(tabId, statuses, later);
@@ -142,13 +157,17 @@ async function markSiteLinks(tabId, url) {
 
 /** Paint the saved highlights of the page open in a tab. */
 async function paintHighlights(tabId, url) {
-  const all = await getHighlights(originOf(url));
-  await applyHighlights(tabId, all[normalizeUrl(url)]?.items ?? []);
+  const [all, { highlights }] = await Promise.all([getHighlights(originOf(url)), getSettings()]);
+  await applyHighlights(tabId, highlights ? all[normalizeUrl(url)]?.items ?? [] : []);
 }
 
 /** Mark the sections read (or changed since marked) next to their headings in the page. */
 async function paintSections(tabId, url, blocks = null, marks = null) {
   const key = normalizeUrl(url);
+  if (!(await getSettings()).sections) {
+    await markSectionsInTab(tabId, []);
+    return 0;
+  }
   marks ??= await getSectionMarks(key);
   blocks ??= (await extractFromTab(tabId))?.blocks ?? [];
   const sections = splitSections(blocks);

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Docs Read Tracker settings</title>
+  <link rel="stylesheet" href="options.css">
+  <script type="module" src="options.js"></script>
+</head>
+<body>
+  <header>
+    <img src="../../icons/icon-48.png" alt="" width="32" height="32">
+    <h1>Docs Read Tracker settings</h1>
+  </header>
+
+  <main>
+    <section aria-labelledby="features-heading">
+      <h2 id="features-heading">Features</h2>
+      <p class="muted">Turn off what you don't use. It disappears from the side panel, the pages and the right-click menu.
+        Nothing is deleted: turn it back on and everything is still there.</p>
+      <div class="card" id="features"></div>
+      <p class="saved" id="saved" role="status" aria-live="polite"></p>
+    </section>
+
+    <section aria-labelledby="sites-heading">
+      <h2 id="sites-heading">Tracked sites</h2>
+      <p class="muted">To track a new site, open one of its pages and click <strong>Track this site</strong> in the side panel.</p>
+      <div class="card"><ul class="rows" id="sites"></ul></div>
+    </section>
+
+    <section aria-labelledby="keys-heading">
+      <h2 id="keys-heading">Keyboard shortcuts</h2>
+      <div class="card">
+        <ul class="rows" id="shortcuts"></ul>
+        <div class="row-end"><button type="button" class="btn" id="edit-shortcuts">Change shortcuts</button></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="data-heading">
+      <h2 id="data-heading">Your data</h2>
+      <div class="card"><ul class="rows"><li>
+        <span class="grow">Everything is kept only in this browser.<span class="sub">Export it to keep a copy, as a JSON file.</span></span>
+        <button type="button" class="btn" id="export">Export data</button>
+      </li></ul></div>
+    </section>
+  </main>
+
+  <footer class="muted" id="version"></footer>
+</body>
+</html>

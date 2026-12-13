@@ -168,12 +168,14 @@ test('marks read and changed pages in the site sidebar', async () => {
   await docs.goto(`${server.origin}/docs/api/`);
   await expect.poll(() => status(docs, '#side-start')).toBe('changed');
 
-  // The setting turns the marks off and on again.
-  await panel.reload();
-  await panel.getByLabel("Show marks in the site's menu").uncheck();
+  // The setting (on the Settings page) turns the marks off and on again.
+  const options = await context.newPage();
+  await options.goto(`chrome-extension://${extId}/src/options/options.html`);
+  await options.getByRole('checkbox', { name: "Marks in the site's menu" }).uncheck();
   await expect.poll(() => status(docs, '#side-start')).toBeNull();
-  await panel.getByLabel("Show marks in the site's menu").check();
+  await options.getByRole('checkbox', { name: "Marks in the site's menu" }).check();
   await expect.poll(() => status(docs, '#side-start')).toBe('changed');
+  await options.close();
 
   if (process.env.SCREENSHOT) {
     await docs.goto(start);
@@ -633,6 +635,101 @@ test('panel layout: quiet secondary actions, folded sections on a read page, sho
     await panel.setViewportSize({ width: 380, height: 760 });
     await panel.screenshot({ path: path.join(root, 'docs/sidepanel-layout.png') });
   }
+  await docs.close();
+  await panel.close();
+});
+
+test('the Settings page turns features off and on without losing their data', async () => {
+  await sw.evaluate((origin) => chrome.storage.local.clear().then(() =>
+    chrome.storage.local.set({ sites: { [origin]: { addedAt: Date.now() } } })), server.origin);
+  server.state.version = 1;
+  const start = `${server.origin}/docs/start/`;
+  const docs = await context.newPage();
+  await docs.goto(start);
+  const tabId = await tabIdFor(start);
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${extId}/src/sidepanel/sidepanel.html?tabId=${tabId}`);
+  const painted = () => docs.evaluate(() => (CSS.highlights.get('drt-highlight')?.size ?? 0));
+  const sideMark = () => docs.locator('#side-start').getAttribute('data-drt-status');
+
+  // Some data for every feature: a ticked section (partly read), a highlight, a Read later flag.
+  await panel.locator('#secs label', { hasText: 'Install' }).locator('input').check();
+  await expect(panel.locator('#status-text')).toHaveText('Partly read');
+  await docs.evaluate(() => {
+    const node = document.querySelector('article > p').firstChild;
+    const range = new Range();
+    range.setStart(node, node.data.indexOf('install the Example SDK'));
+    range.setEnd(node, node.data.indexOf('install the Example SDK') + 'install the Example SDK'.length);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  });
+  await panel.getByRole('button', { name: 'Highlight selection' }).click();
+  await expect.poll(painted).toBe(1);
+  await panel.locator('#later-toggle').click();
+  await expect(panel.locator('#later li')).toHaveCount(1);
+
+  // The panel's footer opens the Settings page.
+  const [options] = await Promise.all([context.waitForEvent('page'), panel.getByRole('button', { name: 'Settings' }).click()]);
+  await expect(options).toHaveURL(new RegExp(`chrome-extension://${extId}/src/options/options.html`));
+  await expect(options.getByRole('heading', { name: 'Docs Read Tracker settings' })).toBeVisible();
+  const feature = (name) => options.getByRole('checkbox', { name });
+  for (const name of ["Marks in the site's menu", 'Sections', 'Highlights', 'Read later']) await expect(feature(name)).toBeChecked();
+  await expect(options.locator('#sites li')).toHaveCount(1);
+  await expect(options.locator('#sites li')).toContainText('127.0.0.1');
+  await expect(options.locator('#shortcuts li')).toHaveCount(2);
+
+  if (process.env.SCREENSHOT) {
+    await options.setViewportSize({ width: 760, height: 900 });
+    await options.screenshot({ path: path.join(root, 'docs/options.png'), fullPage: true });
+  }
+
+  // Highlights off: not painted, no section in the panel.
+  await feature('Highlights').uncheck();
+  await expect(options.locator('#saved')).toHaveText('Highlights: off');
+  await expect.poll(painted).toBe(0);
+  await expect(panel.locator('#hl-section')).toBeHidden();
+
+  // Read later off: no list, no button, no legend row; no ⚑ in the site's menu.
+  await feature('Read later').uncheck();
+  await expect(panel.locator('#later-section')).toBeHidden();
+  await expect(panel.locator('#later-toggle')).toBeHidden();
+  await expect(panel.locator('#legend li[data-feature="readLater"]')).toBeHidden();
+
+  // Sections off: no list; the page is not read yet rather than partly read, everywhere.
+  await feature('Sections').uncheck();
+  await expect(panel.locator('#sec-section')).toBeHidden();
+  await expect(panel.locator('#status-text')).toHaveText('Not read yet');
+  await expect(panel.locator('#site-section')).toBeHidden();
+  await expect.poll(sideMark).toBeNull();
+  await docs.reload();
+  await expect.poll(() => badge(tabId)).toBe('');
+  await expect(docs.locator('[data-drt-section]')).toHaveCount(0);
+
+  // Everything back on: the data was kept.
+  await feature('Highlights').check();
+  await feature('Read later').check();
+  await feature('Sections').check();
+  await expect(panel.locator('#status-text')).toHaveText('Partly read');
+  await expect(panel.locator('#later li')).toHaveCount(1);
+  await expect(panel.locator('#hls .hl')).toHaveCount(1);
+  await expect.poll(painted).toBe(1);
+  await expect.poll(sideMark).toBe('partial');
+  await expect(panel.locator('#legend li[data-feature="readLater"]')).toBeAttached();
+  await expect(panel.locator('#legend li[data-feature="readLater"]')).not.toHaveAttribute('hidden', '');
+
+  // Settings persist across reloads of the page.
+  await feature('Read later').uncheck();
+  await options.reload();
+  await expect(feature('Read later')).not.toBeChecked();
+  await feature('Read later').check();
+
+  // Stop tracking from Settings.
+  await options.getByRole('button', { name: 'Stop tracking 127.0.0.1' }).click();
+  await expect(options.locator('#sites li')).toHaveText('No sites tracked yet.');
+  await panel.reload();
+  await expect(panel.locator('#status-text')).toHaveText('This site is not tracked');
+
+  await options.close();
   await docs.close();
   await panel.close();
 });

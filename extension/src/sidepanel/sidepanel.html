@@ -81,19 +81,18 @@
   </main>
 
   <footer class="bottom">
-    <label class="toggle setting"><input type="checkbox" id="mark-links" checked> Show marks in the site's menu</label>
     <details class="legend" id="legend">
       <summary>What the marks mean</summary>
       <ul>
         <li><span class="dot read"></span> Read, no changes since</li>
         <li><span class="dot changed"></span> Changed since you read it</li>
-        <li><span class="dot partial"></span> Partly read (some sections ticked)</li>
+        <li data-feature="sections"><span class="dot partial"></span> Partly read (some sections ticked)</li>
         <li><span class="dot dismissed"></span> Dismissed: not interested</li>
-        <li><span class="dot later"></span> Flagged to read later</li>
+        <li data-feature="readLater"><span class="dot later"></span> Flagged to read later</li>
         <li><span class="dot unread"></span> Not read yet (no mark in the site's menu)</li>
       </ul>
     </details>
-    <button type="button" class="link" id="export">Export data</button>
+    <button type="button" class="link" id="open-settings">Settings</button>
     <button type="button" class="link" id="untrack" hidden>Stop tracking this site</button>
   </footer>
 </body>
