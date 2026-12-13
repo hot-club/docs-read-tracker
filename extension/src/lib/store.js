@@ -1,8 +1,10 @@
 // Persistence in chrome.storage.local.
 //   sites            -> { [origin]: { addedAt } }
-//   index:<origin>   -> { [pageKey]: { title, readAt, status } }   (small, for lists)
+//   index:<origin>   -> { [pageKey]: { title, readAt, status } }   (small, for lists; status read|changed|dismissed)
 //   page:<pageKey>   -> full snapshot { url, title, blocks, hash, readAt, firstReadAt, readCount, status, checkedAt }
 //   settings         -> { markLinks }
+//   hl:<origin>      -> highlights per page (see below)
+//   sec:<pageKey>    -> sections of a page marked as read (see below)
 import { originPattern } from './url.js';
 
 const pageKey = (url) => `page:${url}`;
@@ -69,6 +71,30 @@ export async function savePage(url, { title, blocks, hash }) {
   return rec;
 }
 
+/**
+ * Mark a page as dismissed: looked at, not interesting. A snapshot taken earlier
+ * (if the page had been read) is kept, so the dismissal can be undone.
+ */
+export async function dismissPage(url, title) {
+  const prev = await getPage(url);
+  const now = Date.now();
+  const rec = { ...prev, url, title: title || prev?.title, status: 'dismissed', dismissedAt: now, readAt: prev?.readAt ?? now };
+  await chrome.storage.local.set({ [pageKey(url)]: rec });
+  await updateIndex(url, { ...rec, readAt: now });
+  return rec;
+}
+
+/** Undo a dismissal: back to read (if it had a snapshot) or to not read. */
+export async function undismissPage(url) {
+  const rec = await getPage(url);
+  if (!rec?.hash) return forgetPage(url);
+  delete rec.dismissedAt;
+  rec.status = 'read';
+  await chrome.storage.local.set({ [pageKey(url)]: rec });
+  await updateIndex(url, rec);
+  return rec;
+}
+
 /** Record the result of comparing the live page with the snapshot ('read' | 'changed'). */
 export async function setPageStatus(url, status) {
   const rec = await getPage(url);
@@ -108,4 +134,51 @@ export async function setSettings(patch) {
   const settings = { ...(await getSettings()), ...patch };
   await chrome.storage.local.set({ settings });
   return settings;
+}
+
+// hl:<origin> -> { [pageKey]: { title, items: [{ id, text, prefix, suffix, createdAt }] } }
+const hlKey = (origin) => `hl:${origin}`;
+
+export async function getHighlights(origin) {
+  const k = hlKey(origin);
+  const r = await chrome.storage.local.get(k);
+  return r[k] ?? {};
+}
+
+export async function addHighlight(url, title, { text, prefix, suffix }) {
+  const origin = new URL(url).origin;
+  const all = await getHighlights(origin);
+  const entry = (all[url] ??= { title, items: [] });
+  if (title) entry.title = title;
+  const item = { id: crypto.randomUUID(), text, prefix, suffix, createdAt: Date.now() };
+  entry.items.push(item);
+  await chrome.storage.local.set({ [hlKey(origin)]: all });
+  return item;
+}
+
+export async function removeHighlight(url, id) {
+  const origin = new URL(url).origin;
+  const all = await getHighlights(origin);
+  if (!all[url]) return;
+  all[url].items = all[url].items.filter((h) => h.id !== id);
+  if (!all[url].items.length) delete all[url];
+  await chrome.storage.local.set({ [hlKey(origin)]: all });
+}
+
+// sec:<pageKey> -> { [sectionId]: { hash, readAt } }   sections of a page marked as read
+const secKey = (url) => `sec:${url}`;
+
+export async function getSectionMarks(url) {
+  const k = secKey(url);
+  const r = await chrome.storage.local.get(k);
+  return r[k] ?? {};
+}
+
+/** Mark a section as read (with the hash of its current content), or unmark it (hash = null). */
+export async function setSectionMark(url, id, hash) {
+  const marks = await getSectionMarks(url);
+  if (hash) marks[id] = { hash, readAt: Date.now() };
+  else delete marks[id];
+  if (Object.keys(marks).length) await chrome.storage.local.set({ [secKey(url)]: marks });
+  else await chrome.storage.local.remove(secKey(url));
 }

@@ -176,3 +176,196 @@ test('marks read and changed pages in the site sidebar', async () => {
   await docs.close();
   await panel.close();
 });
+
+test('highlights are saved, restored on the next visit and listed in the side panel', async () => {
+  await sw.evaluate((origin) => chrome.storage.local.clear().then(() =>
+    chrome.storage.local.set({ sites: { [origin]: { addedAt: Date.now() } } })), server.origin);
+  server.state.version = 1;
+  const start = `${server.origin}/docs/start/`;
+  const docs = await context.newPage();
+  await docs.goto(start);
+  const tabId = await tabIdFor(start);
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${extId}/src/sidepanel/sidepanel.html?tabId=${tabId}`);
+  await panel.getByRole('button', { name: 'Mark as read' }).click();
+  await expect(panel.locator('#status-text')).toHaveText('Read · no changes');
+
+  // Select part of a paragraph (across whitespace the page's HTML may contain).
+  const select = (selector, from, to) => docs.evaluate(([s, a, b]) => {
+    const node = document.querySelector(s).firstChild;
+    const i = node.data.indexOf(a);
+    const range = new Range();
+    range.setStart(node, i);
+    range.setEnd(node, node.data.indexOf(b) + b.length);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  }, [selector, from, to]);
+  // Painted ranges, read from the page's own world: proves the highlight is visible to the page.
+  const painted = () => docs.evaluate(() => [...(CSS.highlights.get('drt-highlight') ?? [])].map((r) => r.toString()));
+
+  // Nothing selected: the panel asks for a selection.
+  await docs.evaluate(() => getSelection().removeAllRanges());
+  await panel.getByRole('button', { name: 'Highlight selection' }).click();
+  await expect(panel.locator('#hl-hint')).toHaveText('Select some text on the page first.');
+
+  await select('article > p', 'install the Example SDK', 'first request');
+  await panel.getByRole('button', { name: 'Highlight selection' }).click();
+  await expect(panel.locator('#hls .hl q')).toHaveText(['install the Example SDK and make your first request']);
+  await expect.poll(painted).toEqual(['install the Example SDK and make your first request']);
+
+  await select('article > p:last-of-type', 'Legacy', 'supported.');
+  await panel.getByRole('button', { name: 'Highlight selection' }).click();
+  await expect(panel.locator('#hl-heading')).toHaveText('Highlights on this page (2)');
+
+  // The page's DOM is untouched, so the page still counts as read with no changes.
+  await docs.reload();
+  await expect.poll(painted).toHaveLength(2);
+  await expect.poll(() => badge(tabId)).toBe('✓');
+
+  if (process.env.SCREENSHOT) {
+    await docs.setViewportSize({ width: 640, height: 300 });
+    await docs.screenshot({ path: path.join(root, 'docs/page-highlights.png') });
+  }
+
+  // The docs change and one highlighted sentence is removed: it is kept but flagged.
+  server.state.version = 2;
+  await docs.reload();
+  await expect.poll(painted).toEqual(['install the Example SDK and make your first request']);
+  await panel.reload();
+  await expect(panel.locator('#hls .hl.missing q')).toHaveText('Legacy callbacks are still supported.');
+  await expect(panel.locator('#hls .hl.missing')).toContainText('Not found on the current page');
+  await expect(panel.locator('#hls .hl').first()).toContainText('first request');
+
+  // Go to scrolls to it and flashes it.
+  await panel.locator('#hls .hl').first().getByRole('button', { name: 'Go to' }).click();
+  await expect.poll(() => docs.evaluate(() => CSS.highlights.has('drt-highlight-focus'))).toBe(true);
+
+  // Delete.
+  await panel.locator('#hls .hl.missing').getByRole('button', { name: 'Delete' }).click();
+  await expect(panel.locator('#hls .hl')).toHaveCount(1);
+
+  // From another page, the highlight is listed under "other pages" and links back to it.
+  await docs.goto(`${server.origin}/docs/api/`);
+  await panel.reload();
+  await expect(panel.locator('#hl-heading')).toHaveText('Highlights on this page');
+  await expect(panel.locator('#hl-other-heading')).toHaveText('Highlights on other pages of this site (1)');
+  await expect.poll(painted).toEqual([]);
+  await panel.locator('#hl-other summary').click();
+  await panel.locator('#hl-other').getByRole('button', { name: 'Go to' }).click();
+  await expect(docs).toHaveURL(/\/docs\/start\/?$/);
+  await expect.poll(painted).toEqual(['install the Example SDK and make your first request']);
+
+  // Highlights live with the page's site: shortcut and right-click menu are registered.
+  const cmds = await sw.evaluate(() => chrome.commands.getAll());
+  expect(cmds.find((c) => c.name === 'highlight-selection')?.description).toBe('Highlight the selected text');
+
+  await docs.close();
+  await panel.close();
+});
+
+test('dismiss a page as not interesting, and undo it', async () => {
+  await sw.evaluate((origin) => chrome.storage.local.clear().then(() =>
+    chrome.storage.local.set({ sites: { [origin]: { addedAt: Date.now() } } })), server.origin);
+  server.state.version = 1;
+  const status = (page, sel) => page.locator(sel).getAttribute('data-drt-status');
+
+  const api = `${server.origin}/docs/api/`;
+  const docs = await context.newPage();
+  await docs.goto(api);
+  const tabId = await tabIdFor(api);
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${extId}/src/sidepanel/sidepanel.html?tabId=${tabId}`);
+
+  await expect(panel.locator('#status-text')).toHaveText('Not read yet');
+  await panel.getByRole('button', { name: 'Dismiss (not interested)' }).click();
+  await expect(panel.locator('#status-text')).toHaveText('Dismissed · not interested');
+  await expect.poll(() => badge(tabId)).toBe('✗');
+  await expect(panel.locator('#site-heading')).toHaveText('Pages on this site (0 read · 1 dismissed)');
+  await expect(panel.locator('#pages li.dismissed .dot.dismissed')).toHaveCount(1);
+
+  // The site's sidebar marks it with ✗, also after navigating to another page.
+  await expect.poll(() => status(docs, '#side-api')).toBe('dismissed');
+  await docs.goto(`${server.origin}/docs/start/`);
+  await expect.poll(() => status(docs, '#side-api')).toBe('dismissed');
+  const after = await docs.locator('#side-api').evaluate((a) => getComputedStyle(a, '::after').content);
+  expect(after).toBe('"✗"');
+
+  // Coming back: still dismissed, and content changes are not reported.
+  server.state.version = 2;
+  await docs.goto(api);
+  await expect.poll(() => badge(tabId)).toBe('✗');
+  await panel.reload();
+  await expect(panel.locator('#status-text')).toHaveText('Dismissed · not interested');
+  await expect(panel.locator('#diff-section')).toBeHidden();
+
+  // Undo: a page that was never read goes back to "Not read yet".
+  await panel.getByRole('button', { name: 'Undo dismiss' }).click();
+  await expect(panel.locator('#status-text')).toHaveText('Not read yet');
+  await expect.poll(() => status(docs, '#side-api')).toBeNull();
+
+  // A read page can be dismissed too; undo brings it back as read.
+  await panel.getByRole('button', { name: 'Mark as read' }).click();
+  await panel.getByRole('button', { name: 'Dismiss (not interested)' }).click();
+  await expect(panel.locator('#status-text')).toHaveText('Dismissed · not interested');
+  await panel.getByRole('button', { name: 'Undo dismiss' }).click();
+  await expect(panel.locator('#status-text')).toHaveText('Read · no changes');
+  await expect.poll(() => status(docs, '#side-api')).toBe('read');
+
+  await docs.close();
+  await panel.close();
+});
+
+test('mark single sections of a page as read and flag the ones that change', async () => {
+  await sw.evaluate((origin) => chrome.storage.local.clear().then(() =>
+    chrome.storage.local.set({ sites: { [origin]: { addedAt: Date.now() } } })), server.origin);
+  server.state.version = 1;
+  const start = `${server.origin}/docs/start/`;
+  const docs = await context.newPage();
+  await docs.goto(start);
+  const tabId = await tabIdFor(start);
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${extId}/src/sidepanel/sidepanel.html?tabId=${tabId}`);
+  const mark = (title) => docs.locator('h2', { hasText: title }).getAttribute('data-drt-section');
+
+  await expect(panel.locator('#sec-heading')).toHaveText('Sections (0 of 3 read)');
+  await expect(panel.locator('#secs label')).toHaveText(['Introduction', 'Install', 'Usage']);
+
+  await panel.locator('#secs label', { hasText: 'Install' }).locator('input').check();
+  await panel.locator('#secs label', { hasText: 'Introduction' }).locator('input').check();
+  await expect(panel.locator('#sec-heading')).toHaveText('Sections (2 of 3 read)');
+  await expect.poll(() => mark('Install')).toBe('read');
+  expect(await mark('Usage')).toBeNull();
+  const after = await docs.locator('h2', { hasText: 'Install' }).evaluate((h) => getComputedStyle(h, '::after').content);
+  expect(after).toBe('"✓ read"');
+  // Marking sections does not mark the whole page as read.
+  await expect(panel.locator('#status-text')).toHaveText('Not read yet');
+
+  // Restored on the next visit.
+  await docs.reload();
+  await expect.poll(() => mark('Install')).toBe('read');
+
+  // The Install section changes: only that section is flagged.
+  server.state.version = 2;
+  await docs.reload();
+  await expect.poll(() => mark('Install')).toBe('changed');
+  await panel.reload();
+  await expect(panel.locator('#sec-heading')).toHaveText('Sections (1 of 4 read · 1 changed)');
+  await expect(panel.locator('#secs li.changed')).toContainText('Install');
+  await expect(panel.locator('#secs li.read')).toContainText('Introduction');
+
+  if (process.env.SCREENSHOT) {
+    await panel.setViewportSize({ width: 380, height: 520 });
+    await panel.screenshot({ path: path.join(root, 'docs/sidepanel-sections.png') });
+  }
+
+  // Read it again; then untick it.
+  const install = panel.locator('#secs label', { hasText: 'Install' }).locator('input');
+  await install.check();
+  await expect.poll(() => mark('Install')).toBe('read');
+  await expect(panel.locator('#sec-heading')).toHaveText('Sections (2 of 4 read)');
+  await install.uncheck();
+  await expect.poll(() => mark('Install')).toBeNull();
+
+  await docs.close();
+  await panel.close();
+});

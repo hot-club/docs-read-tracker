@@ -1,11 +1,21 @@
 {
   "manifest_version": 3,
   "name": "Docs Read Tracker",
-  "version": "1.1.0",
-  "description": "Track which documentation pages you have read and see what changed since you last read them.",
+  "version": "1.2.0",
+  "description": "Track which documentation pages you have read, see what changed since you last read them, and keep your highlights.",
   "minimum_chrome_version": "116",
-  "permissions": ["storage", "unlimitedStorage", "sidePanel", "scripting", "tabs"],
-  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "sidePanel",
+    "scripting",
+    "tabs",
+    "contextMenus"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
   "background": {
     "service_worker": "src/background.js",
     "type": "module"
@@ -27,5 +37,13 @@
     "32": "icons/icon-32.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
+  },
+  "commands": {
+    "highlight-selection": {
+      "suggested_key": {
+        "default": "Alt+Shift+H"
+      },
+      "description": "Highlight the selected text"
+    }
   }
 }

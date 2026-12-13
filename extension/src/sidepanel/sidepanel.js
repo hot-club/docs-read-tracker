@@ -1,11 +1,13 @@
 import { originOf, normalizeUrl, originPattern } from '../lib/url.js';
 import {
-  addSite, removeSite, isTracked, getPage, getIndex, savePage, setPageStatus, forgetPage, exportAll, hashBlocks,
-  getSettings, setSettings,
+  addSite, removeSite, dismissPage, undismissPage, isTracked, getPage, getIndex, savePage, setPageStatus, forgetPage, exportAll, hashBlocks,
+  getSettings, setSettings, getHighlights, removeHighlight, getSectionMarks, setSectionMark,
 } from '../lib/store.js';
 import { extractFromTab } from '../lib/extract.js';
 import { diffBlocks, buildView, collapse } from '../lib/diff.js';
 import { setBadge } from '../lib/badge.js';
+import { splitSections, sectionStatuses, markSectionsInTab } from '../lib/sections.js';
+import { applyHighlights, scrollToHighlight, highlightSelection } from '../lib/highlights.js';
 
 // ?tabId=N pins the panel to one tab (used by the automated tests).
 const params = new URLSearchParams(location.search);
@@ -17,6 +19,7 @@ const shortFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'short' });
 
 let state = { tab: null, origin: null, key: null, content: null, hash: null, rec: null };
 let seq = 0;
+let pendingScroll = null; // { url, item }: scroll to a highlight once that page loads
 
 async function targetTab() {
   if (pinnedTabId !== null) return chrome.tabs.get(pinnedTabId);
@@ -54,6 +57,8 @@ async function refresh() {
 
   $('diff-section').hidden = true;
   $('site-section').hidden = true;
+  $('hl-section').hidden = true;
+  $('sec-section').hidden = true;
   $('untrack').hidden = true;
   $('site').textContent = state.origin ?? '';
   $('page-title').textContent = tab?.title || 'Docs Read Tracker';
@@ -73,6 +78,7 @@ async function refresh() {
 
   $('untrack').hidden = false;
   setStatus('', 'Reading the page…');
+  renderHighlights();
   try {
     state.content = await extractFromTab(tab.id);
   } catch (e) {
@@ -91,13 +97,20 @@ async function refresh() {
 
 function renderPage() {
   const { rec, hash, content } = state;
+  if (rec?.status === 'dismissed') {
+    setStatus('dismissed', 'Dismissed · not interested', `Dismissed: ${dateFmt.format(rec.dismissedAt)}`,
+      [button('Undo dismiss', onUndismiss)]);
+    setBadge(state.tab.id, 'dismissed');
+    return;
+  }
   if (!content.blocks.length) {
     setStatus('', 'No content found on this page');
     return;
   }
+  if (!rec || rec.hash === hash) renderSections();
   if (!rec) {
     setStatus('', 'Not read yet', 'When you finish it, mark it as read to save a snapshot.',
-      [button('Mark as read', onMarkRead, true)]);
+      [button('Mark as read', onMarkRead, true), button('Dismiss (not interested)', onDismiss)]);
     setBadge(state.tab.id, 'unread');
     return;
   }
@@ -106,14 +119,16 @@ function renderPage() {
   const times = rec.readCount > 1 ? ` · read ${rec.readCount} times` : '';
   if (rec.hash === hash) {
     setStatus('read', 'Read · no changes', `Last read: ${when}${times}`,
-      [button('Forget this page', onForget)]);
+      [button('Dismiss (not interested)', onDismiss), button('Forget this page', onForget)]);
     if (rec.status !== 'read') setPageStatus(state.key, 'read');
     setBadge(state.tab.id, 'read');
     return;
   }
 
+  renderSections();
   setStatus('changed', 'Changed since your last read', `Last read: ${when}${times}`,
-    [button('Mark changes as read', onMarkRead, true), button('Forget this page', onForget)]);
+    [button('Mark changes as read', onMarkRead, true), button('Dismiss (not interested)', onDismiss),
+      button('Forget this page', onForget)]);
   if (rec.status !== 'changed') setPageStatus(state.key, 'changed');
   setBadge(state.tab.id, 'changed');
   renderDiff();
@@ -156,22 +171,141 @@ function renderItem(item) {
 
 async function renderSiteList() {
   const idx = await getIndex(state.origin);
-  const entries = Object.entries(idx).sort((a, b) => b[1].readAt - a[1].readAt);
-  const changed = entries.filter(([, v]) => v.status === 'changed').length;
-  $('site-heading').textContent = `Pages read on this site (${entries.length}${changed ? ` · ${changed} changed` : ''})`;
+  // Dismissed pages go last; otherwise most recent first.
+  const entries = Object.entries(idx).sort((a, b) => (a[1].status === 'dismissed') - (b[1].status === 'dismissed')
+    || b[1].readAt - a[1].readAt);
+  const count = (s) => entries.filter(([, v]) => v.status === s).length;
+  const read = count('read') + count('changed');
+  const parts = [`${read} read`];
+  if (count('changed')) parts.push(`${count('changed')} changed`);
+  if (count('dismissed')) parts.push(`${count('dismissed')} dismissed`);
+  $('site-heading').textContent = `Pages on this site (${parts.join(' · ')})`;
   $('pages').replaceChildren(...entries.map(([url, v]) => {
     const link = el('a', { href: url, title: url }, v.title || new URL(url).pathname);
     link.addEventListener('click', (e) => {
       e.preventDefault();
       chrome.tabs.update(state.tab.id, { url });
     });
-    return el('li', { class: url === state.key ? 'current' : '' },
-      el('span', { class: `dot ${v.status}`, title: v.status === 'changed' ? 'Changed' : 'No changes' }),
+    const titles = { changed: 'Changed', dismissed: 'Dismissed', read: 'No changes' };
+    return el('li', { class: [url === state.key ? 'current' : '', v.status === 'dismissed' ? 'dismissed' : ''].join(' ').trim() },
+      el('span', { class: `dot ${v.status}`, title: titles[v.status] ?? '' }),
       link,
       el('time', { datetime: new Date(v.readAt).toISOString() }, shortFmt.format(v.readAt)));
   }));
   $('site-section').hidden = entries.length === 0;
 }
+
+// --- sections --------------------------------------------------------------
+
+async function renderSections() {
+  const my = seq;
+  const { tab, key, content } = state;
+  const sections = splitSections(content.blocks);
+  if (sections.length < 2) return;
+  const [hashes, marks] = await Promise.all([
+    Promise.all(sections.map((s) => hashBlocks(s.blocks))), getSectionMarks(key),
+  ]);
+  if (my !== seq) return;
+  const statuses = sectionStatuses(sections, hashes, marks);
+  const done = statuses.filter((s) => s === 'read').length;
+  const changed = statuses.filter((s) => s === 'changed').length;
+  $('sec-heading').textContent = `Sections (${done} of ${sections.length} read${changed ? ` · ${changed} changed` : ''})`;
+  const minLevel = Math.min(...sections.map((s) => s.level));
+  $('secs').replaceChildren(...sections.map((s, i) => {
+    const box = el('input', { type: 'checkbox' });
+    box.checked = statuses[i] === 'read';
+    box.addEventListener('change', () => setSectionMark(key, s.id, box.checked ? hashes[i] : null));
+    const target = { title: s.title, occurrence: s.occurrence };
+    return el('li', { class: statuses[i], style: `padding-inline-start: ${(s.level - minLevel) * 14}px` },
+      el('label', { title: s.title }, box, el('span', {}, s.title)),
+      statuses[i] === 'changed' ? el('span', { class: 'tag' }, 'Changed') : null,
+      s.occurrence ? el('button', {
+        type: 'button', class: 'link', onclick: () => markSectionsInTab(tab.id, currentMarks(sections, statuses), target),
+      }, 'Go to') : null);
+  }));
+  $('sec-section').hidden = false;
+}
+
+const currentMarks = (sections, statuses) => sections
+  .map((s, i) => ({ title: s.title, occurrence: s.occurrence, status: statuses[i] }))
+  .filter((s) => s.status !== 'unread' && s.occurrence);
+
+// --- highlights --------------------------------------------------------------
+
+async function renderHighlights() {
+  const my = seq;
+  const { tab, key, origin } = state;
+  const all = await getHighlights(origin);
+  const items = all[key]?.items ?? [];
+  const found = items.length ? await applyHighlights(tab.id, items).catch(() => null) : {};
+  if (my !== seq) return;
+
+  if (pendingScroll && pendingScroll.url === key) {
+    scrollToHighlight(tab.id, pendingScroll.item).catch(() => {});
+    pendingScroll = null;
+  }
+
+  // Page order first; highlights whose text is gone go last.
+  const pos = (h) => found?.[h.id] ?? Infinity;
+  const sorted = [...items].sort((a, b) => pos(a) - pos(b) || a.createdAt - b.createdAt);
+  $('hl-heading').textContent = `Highlights on this page${items.length ? ` (${items.length})` : ''}`;
+  $('hls').replaceChildren(...sorted.map((h) => {
+    const missing = found && !(h.id in found);
+    return el('li', { class: missing ? 'hl missing' : 'hl' },
+      el('q', {}, h.text),
+      el('div', { class: 'meta' },
+        el('time', { datetime: new Date(h.createdAt).toISOString() }, shortFmt.format(h.createdAt)),
+        missing ? el('span', { class: 'warn' }, 'Not found on the current page') : null,
+        missing ? null : el('button', { type: 'button', class: 'link', onclick: () => scrollToHighlight(tab.id, h) }, 'Go to'),
+        el('button', { type: 'button', class: 'link', onclick: () => removeHighlight(key, h.id) }, 'Delete')));
+  }));
+
+  const others = Object.entries(all).filter(([url]) => url !== key);
+  const count = others.reduce((n, [, v]) => n + v.items.length, 0);
+  $('hl-other').hidden = count === 0;
+  $('hl-other-heading').textContent = `Highlights on other pages of this site (${count})`;
+  $('hl-other-list').replaceChildren(...others.flatMap(([url, v]) => {
+    const go = (item) => (e) => {
+      e.preventDefault();
+      pendingScroll = item ? { url, item } : null;
+      chrome.tabs.update(tab.id, { url });
+    };
+    return [
+      el('h3', {}, el('a', { href: url, title: url, onclick: go(null) }, v.title || new URL(url).pathname)),
+      el('ul', { class: 'hls' }, ...v.items.map((h) => el('li', { class: 'hl' },
+        el('q', {}, h.text),
+        el('div', { class: 'meta' },
+          el('time', {}, shortFmt.format(h.createdAt)),
+          el('button', { type: 'button', class: 'link', onclick: go(h) }, 'Go to'))))),
+    ];
+  }));
+  $('hl-section').hidden = false;
+}
+
+async function renderHint(message) {
+  const [cmd] = (await chrome.commands.getAll()).filter((c) => c.name === 'highlight-selection');
+  const hint = $('hl-hint');
+  if (message) {
+    hint.textContent = message;
+    return;
+  }
+  hint.replaceChildren('Select text on the page, then click Highlight selection',
+    ...(cmd?.shortcut ? [', press ', el('kbd', {}, cmd.shortcut)] : []),
+    ' or right-click it and choose Highlight selection.');
+}
+
+$('hl-add').addEventListener('click', async () => {
+  const res = await highlightSelection(state.tab);
+  renderHint(res.ok ? '' : 'Select some text on the page first.');
+});
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && state.origin && `hl:${state.origin}` in changes) renderHighlights();
+  if (area === 'local' && state.key && `sec:${state.key}` in changes && state.content
+    && state.rec?.status !== 'dismissed') renderSections();
+});
+
+renderHint();
 
 // --- actions ---------------------------------------------------------------
 
@@ -193,6 +327,16 @@ async function onMarkRead(e) {
   e.currentTarget.disabled = true;
   const { key, content, hash } = state;
   await savePage(key, { title: content.title, blocks: content.blocks, hash });
+  await refresh();
+}
+
+async function onDismiss() {
+  await dismissPage(state.key, state.content?.title || state.tab.title);
+  await refresh();
+}
+
+async function onUndismiss() {
+  await undismissPage(state.key);
   await refresh();
 }
 

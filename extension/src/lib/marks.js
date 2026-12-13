@@ -4,7 +4,7 @@
  * Injected into the page with chrome.scripting.executeScript, so it must be
  * self-contained (no imports, no closures over module scope).
  *
- * @param {Record<string, 'read'|'changed'>} statuses  normalized page URL -> status.
+ * @param {Record<string, 'read'|'changed'|'dismissed'>} statuses  normalized page URL -> status.
  *        An empty object removes every mark.
  */
 export function applyMarks(statuses) {
@@ -40,7 +40,9 @@ export function applyMarks(statuses) {
         vertical-align: baseline;
       }
       a[${ATTR}="read"]::after { content: "✓"; color: #1a7f37; }
-      a[${ATTR}="changed"]::after { content: "●"; color: #d4700b; }`;
+      a[${ATTR}="changed"]::after { content: "●"; color: #d4700b; }
+      a[${ATTR}="dismissed"]::after { content: "✗"; color: #8c959f; }
+      a[${ATTR}="dismissed"] { opacity: .65; }`;
     (document.head || document.documentElement).append(style);
   }
 

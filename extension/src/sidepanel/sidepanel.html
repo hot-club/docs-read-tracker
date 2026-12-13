@@ -30,9 +30,28 @@
       <div class="diff" id="diff"></div>
     </section>
 
+    <section id="sec-section" hidden>
+      <h2 id="sec-heading">Sections</h2>
+      <p class="muted small">Tick a section when you have read it. If its content changes later, it is flagged here and in the page.</p>
+      <ul class="secs" id="secs"></ul>
+    </section>
+
+    <section id="hl-section" hidden>
+      <div class="diff-head">
+        <h2 id="hl-heading">Highlights on this page</h2>
+        <button type="button" class="btn" id="hl-add">Highlight selection</button>
+      </div>
+      <p class="muted small" id="hl-hint"></p>
+      <ul class="hls" id="hls"></ul>
+      <details id="hl-other" hidden>
+        <summary id="hl-other-heading">Highlights on other pages of this site</summary>
+        <div id="hl-other-list"></div>
+      </details>
+    </section>
+
     <section id="site-section" hidden>
       <h2 id="site-heading">Pages read on this site</h2>
-      <p class="muted small">Status reflects your last visit to each page.</p>
+      <p class="muted small">Status reflects your last visit to each page. ✗ marks pages you dismissed.</p>
       <ul class="pages" id="pages"></ul>
     </section>
   </main>

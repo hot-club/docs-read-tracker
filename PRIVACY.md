@@ -10,6 +10,9 @@ For the sites you choose to track, the extension stores the following, only in y
 
 - The list of sites you track, and whether to show marks in the sites' menus.
 - For each page you mark as read: its URL, its title, a text snapshot of its main content, a hash of that content, and the dates you read it.
+- Pages you dismiss: their URL, title and the date.
+- Sections you mark as read: the section heading, a hash of its content and the date.
+- Your highlights: the highlighted text, a few words before and after it (to find it again), the page's URL and title, and the date.
 
 ## What is sent
 
@@ -17,7 +20,7 @@ Nothing. The extension makes no network requests and uses no analytics or third-
 
 ## Access to websites
 
-The extension reads page content, and adds read/changed marks to links in the page's menus, only on sites you have explicitly chosen to track, after granting Chrome's permission prompt for each one. You can revoke access at any time with **Stop tracking this site**, or from `chrome://extensions`.
+The extension reads page content, and adds read/changed/dismissed marks to links in the page's menus, section marks and your highlights, only on sites you have explicitly chosen to track, after granting Chrome's permission prompt for each one. You can revoke access at any time with **Stop tracking this site**, or from `chrome://extensions`.
 
 ## Deleting your data
 
