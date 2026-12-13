@@ -62,7 +62,7 @@ export function applySectionMarks(marks, scrollTo = null) {
     style.textContent = `
       [${ATTR}]::after { margin-inline-start: .4em; font-size: .6em; font-weight: 700; vertical-align: middle; }
       [${ATTR}="read"]::after { content: "✓ read"; color: #1a7f37; }
-      [${ATTR}="changed"]::after { content: "● changed"; color: #d4700b; }`;
+      [${ATTR}="changed"]::after { content: "↻ changed"; color: #d4700b; }`;
     (document.head || document.documentElement).append(style);
   }
 

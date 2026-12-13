@@ -16,7 +16,18 @@ const pinnedTabId = params.has('tabId') ? Number(params.get('tabId')) : null;
 
 const $ = (id) => document.getElementById(id);
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-const shortFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'short' });
+// Short, unambiguous dates in the user's locale: "13 Dec", plus the year when it is not this year.
+const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+const dayYearFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const shortFmt = {
+  format: (t) => (new Date(t).getFullYear() === new Date().getFullYear() ? dayFmt : dayYearFmt).format(t),
+};
+const LATER_VISIBLE = 3; // Read later rows shown before "Show all"
+const STATUS_LABEL = {
+  read: 'Read, no changes since', changed: 'Changed since you read it', partial: 'Partly read', dismissed: 'Dismissed', unread: 'Not read yet',
+};
+let laterShowAll = false;
+let shortcuts = {}; // command name -> shortcut, e.g. { 'toggle-read-later': '⌥⇧L' }
 
 let state = { tab: null, origin: null, key: null, content: null, hash: null, rec: null };
 let seq = 0;
@@ -39,9 +50,14 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-function button(label, onClick, primary = false) {
-  return el('button', { type: 'button', class: primary ? 'btn primary' : 'btn', onclick: onClick }, label);
+function button(label, onClick, primary = false, title = '') {
+  const props = { type: 'button', class: primary ? 'btn primary' : 'btn', onclick: onClick };
+  if (title) props.title = title;
+  return el('button', props, label);
 }
+
+const DISMISS_TITLE = 'Not interested: hide this page from your lists and stop checking it for changes';
+const dismissButton = () => button('Dismiss', onDismiss, false, DISMISS_TITLE);
 
 function setStatus(kind, text, detail = '', actions = []) {
   $('status-dot').className = `dot ${kind}`;
@@ -63,7 +79,9 @@ async function refresh() {
   $('later-section').hidden = true;
   $('later-toggle').hidden = true;
   $('untrack').hidden = true;
-  $('site').textContent = state.origin ?? '';
+  $('site').textContent = tab?.url && state.origin ? new URL(tab.url).host : '';
+  $('tracking').hidden = true;
+  $('later-hint').hidden = true;
   $('page-title').textContent = tab?.title || 'Docs Read Tracker';
 
   if (!state.origin) {
@@ -80,6 +98,7 @@ async function refresh() {
   }
 
   $('untrack').hidden = false;
+  $('tracking').hidden = false;
   setStatus('', 'Reading the page…');
   renderHighlights();
   renderLater();
@@ -102,8 +121,10 @@ async function refresh() {
 function renderPage() {
   const { rec, hash, content } = state;
   if (rec?.status === 'dismissed') {
-    setStatus('dismissed', 'Dismissed · not interested', `Dismissed: ${dateFmt.format(rec.dismissedAt)}`,
+    const back = rec.laterBefore ? ' Undo also puts it back in Read later.' : '';
+    setStatus('dismissed', 'Dismissed · not interested', `Dismissed: ${dateFmt.format(rec.dismissedAt)}.${back}`,
       [button('Undo dismiss', onUndismiss)]);
+    updateLaterHint();
     setBadge(state.tab.id, 'dismissed');
     return;
   }
@@ -121,16 +142,17 @@ function renderPage() {
   const times = rec.readCount > 1 ? ` · read ${rec.readCount} times` : '';
   if (rec.hash === hash) {
     setStatus('read', 'Read · no changes', `Last read: ${when}${times}`,
-      [button('Dismiss (not interested)', onDismiss), button('Forget this page', onForget)]);
+      [dismissButton(), button('Forget this page', onForget)]);
     if (rec.status !== 'read') setPageStatus(state.key, 'read');
+    updateLaterHint();
     setBadge(state.tab.id, 'read');
     return;
   }
 
   renderSections();
   setStatus('changed', 'Changed since your last read', `Last read: ${when}${times}`,
-    [button('Mark changes as read', onMarkRead, true), button('Dismiss (not interested)', onDismiss),
-      button('Forget this page', onForget)]);
+    [button('Mark changes as read', onMarkRead, true), dismissButton(), button('Forget this page', onForget)]);
+  updateLaterHint();
   if (rec.status !== 'changed') setPageStatus(state.key, 'changed');
   setBadge(state.tab.id, 'changed');
   renderDiff();
@@ -173,13 +195,14 @@ function renderItem(item) {
 
 /** Not read yet, or partly read when some of its sections are marked (marked = number of marked sections). */
 function renderUnread(marked, done = 0, total = 0) {
-  const actions = [button('Mark as read', onMarkRead, true), button('Dismiss (not interested)', onDismiss)];
+  // When some sections are ticked, the button reads "Mark all as read": it saves the whole page.
+  const actions = [button(marked ? 'Mark all as read' : 'Mark as read', onMarkRead, true), dismissButton()];
   if (marked) {
     const detail = total ? `${done} of ${total} sections read` : `${marked} section${marked > 1 ? 's' : ''} marked`;
     setStatus('partial', 'Partly read', `${detail}. Mark it as read when you finish it.`, actions);
     setBadge(state.tab.id, 'partial');
   } else {
-    setStatus('', 'Not read yet', 'When you finish it, mark it as read to save a snapshot, or tick its sections as you go.', actions);
+    setStatus('unread', 'Not read yet', 'When you finish it, mark it as read to save a snapshot, or tick its sections as you go.', actions);
     setBadge(state.tab.id, 'unread');
   }
 }
@@ -203,9 +226,9 @@ async function renderSiteList() {
       chrome.tabs.update(state.tab.id, { url });
     });
     const partly = v.total ? `Partly read: ${v.sections} of ${v.total} sections` : `Partly read: ${v.sections} sections`;
-    const titles = { changed: 'Changed', dismissed: 'Dismissed', read: 'No changes', partial: partly };
+    const label = v.status === 'partial' ? partly : STATUS_LABEL[v.status] ?? '';
     return el('li', { class: [url === state.key ? 'current' : '', v.status === 'dismissed' ? 'dismissed' : ''].join(' ').trim() },
-      el('span', { class: `dot ${v.status}`, title: titles[v.status] ?? '' }),
+      el('span', { class: `dot ${v.status}`, title: label, role: 'img', 'aria-label': label }),
       link,
       v.status === 'partial' && v.total ? el('span', { class: 'frac', title: partly }, `${v.sections}/${v.total}`) : null,
       el('time', { datetime: new Date(v.readAt).toISOString() }, shortFmt.format(v.readAt)));
@@ -241,10 +264,11 @@ async function renderSections() {
     const target = { title: s.title, occurrence: s.occurrence };
     return el('li', { class: statuses[i], style: `padding-inline-start: ${(s.level - minLevel) * 14}px` },
       el('label', { title: s.title }, box, el('span', {}, s.title)),
-      statuses[i] === 'changed' ? el('span', { class: 'tag' }, 'Changed') : null,
+      statuses[i] === 'changed' ? el('span', { class: 'tag', title: 'Its content changed after you ticked it' }, 'Changed since read') : null,
       s.occurrence ? el('button', {
-        type: 'button', class: 'link', onclick: () => markSectionsInTab(tab.id, currentMarks(sections, statuses), target),
-      }, 'Go to') : null);
+        type: 'button', class: 'icon-btn', title: 'Scroll to this section', 'aria-label': `Go to ${s.title}`,
+        onclick: () => markSectionsInTab(tab.id, currentMarks(sections, statuses), target),
+      }, '↓') : null);
   }));
   $('sec-section').hidden = false;
 }
@@ -259,40 +283,74 @@ const currentMarks = (sections, statuses) => sections
 async function renderLater() {
   const my = seq;
   const { origin, key } = state;
-  const [all, idx] = await Promise.all([getReadLater(origin), getIndex(origin)]);
+  const [all, idx] = await Promise.all([getReadLater(origin), getIndex(origin), shortcutsReady]);
   if (my !== seq) return;
 
-  const on = Boolean(all[key]);
+  state.later = Boolean(all[key]);
   const toggle = $('later-toggle');
-  toggle.setAttribute('aria-pressed', String(on));
-  $('later-toggle-text').textContent = on ? 'In Read later · remove' : 'Read later';
+  toggle.setAttribute('aria-pressed', String(state.later));
+  toggle.title = state.later ? 'In Read later. Click to remove it.' : 'Flag this page to come back to it';
   toggle.hidden = false;
+  updateLaterHint();
 
   // Oldest first: the longest-pending items stay on top.
   const entries = Object.entries(all).sort((a, b) => a[1].addedAt - b[1].addedAt);
   $('later-heading').textContent = `Read later on this site (${entries.length})`;
-  $('later').replaceChildren(...entries.map(([url, v]) => {
-    const status = idx[url]?.status ?? '';
-    const link = el('a', { href: url, title: url }, v.title || new URL(url).pathname);
+  const shown = laterShowAll ? entries : entries.slice(0, LATER_VISIBLE);
+  $('later').replaceChildren(...shown.map(([url, v]) => {
+    const status = idx[url]?.status ?? 'unread';
+    const statusLabel = idx[url]?.status === 'partial' ? 'Partly read' : STATUS_LABEL[status];
+    const name = v.title || new URL(url).pathname;
+    const link = el('a', { href: url, title: url }, name);
     link.addEventListener('click', (e) => {
       e.preventDefault();
       chrome.tabs.update(state.tab.id, { url });
     });
-    const note = el('input', {
-      type: 'text', class: 'note', placeholder: 'Note: what you need first (optional)', 'aria-label': `Note for ${v.title || url}`,
-    });
+    const note = el('input', { type: 'text', class: 'note', placeholder: 'Add a note…', 'aria-label': `Note for ${name}` });
     note.value = v.note || '';
     note.addEventListener('change', () => setReadLater(url, true, { note: note.value.trim() }));
     return el('li', { class: url === key ? 'current' : '' },
       el('div', { class: 'row' },
-        el('span', { class: `dot ${status}`, title: status ? `Status: ${status}` : 'Not read yet' }),
+        el('span', { class: `dot ${status}`, title: statusLabel, role: 'img', 'aria-label': statusLabel }),
         link,
-        el('time', { datetime: new Date(v.addedAt).toISOString(), title: 'Flagged on' }, shortFmt.format(v.addedAt)),
-        el('button', { type: 'button', class: 'link', onclick: () => setReadLater(url, false), 'aria-label': `Remove ${v.title || url} from Read later` }, 'Remove')),
+        el('time', { datetime: new Date(v.addedAt).toISOString(), title: `Flagged on ${dateFmt.format(v.addedAt)}` },
+          shortFmt.format(v.addedAt)),
+        el('button', {
+          type: 'button', class: 'icon-btn remove', title: 'Remove from Read later', 'aria-label': `Remove ${name} from Read later`,
+          onclick: () => setReadLater(url, false),
+        }, '✕')),
       note);
   }));
-  $('later-section').hidden = entries.length === 0;
+
+  const more = $('later-more');
+  more.hidden = entries.length <= LATER_VISIBLE;
+  more.textContent = laterShowAll ? 'Show fewer' : `Show all (${entries.length})`;
+
+  const shortcut = shortcuts['toggle-read-later'];
+  const keys = shortcut ? [' Press ', el('kbd', {}, shortcut), ' to flag the page you are on.'] : [];
+  $('later-help').replaceChildren(...(entries.length
+    ? ['To add more, right-click a link in the site\'s menu and choose ', el('strong', {}, 'Read later'), '.', ...keys]
+    : ['No pages flagged yet. Right-click a link in the site\'s menu and choose ', el('strong', {}, 'Read later'),
+      ', or use the ', el('strong', {}, 'Read later'), ' button above.', ...keys]));
+  $('later-section').hidden = false;
 }
+
+/** Reading a page does not take it off Read later: say so, since you may still need to apply it. */
+function updateLaterHint() {
+  const status = state.rec?.status;
+  const show = state.later && (status === 'read' || status === 'changed');
+  $('later-hint').hidden = !show;
+  $('later-hint').textContent = show ? 'You have read it, and it stays in Read later until you remove it.' : '';
+}
+
+$('later-more').addEventListener('click', () => {
+  laterShowAll = !laterShowAll;
+  renderLater();
+});
+
+// Remember whether the Read later list is open or folded.
+$('later-section').open = localStorage.getItem('laterOpen') !== 'false';
+$('later-section').addEventListener('toggle', () => localStorage.setItem('laterOpen', String($('later-section').open)));
 
 $('later-toggle').addEventListener('click', () => toggleReadLater(state.key, state.content?.title || state.tab.title));
 
@@ -348,8 +406,13 @@ async function renderHighlights() {
   $('hl-section').hidden = false;
 }
 
+async function loadShortcuts() {
+  for (const c of await chrome.commands.getAll()) if (c.shortcut) shortcuts[c.name] = c.shortcut;
+}
+
 async function renderHint(message) {
-  const [cmd] = (await chrome.commands.getAll()).filter((c) => c.name === 'highlight-selection');
+  await shortcutsReady;
+  const cmd = { shortcut: shortcuts['highlight-selection'] };
   const hint = $('hl-hint');
   if (message) {
     hint.textContent = message;
@@ -377,6 +440,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     && state.rec?.status !== 'dismissed') renderSections();
 });
 
+const shortcutsReady = loadShortcuts();
 renderHint();
 
 // --- actions ---------------------------------------------------------------

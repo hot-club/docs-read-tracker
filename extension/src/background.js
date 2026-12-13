@@ -44,7 +44,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 
 /** Right-click on a link of a tracked site: flag (or unflag) the linked page as "read later". */
 // Exposed for the end-to-end tests: right-click menus cannot be clicked in automation.
-globalThis.__drtTest = { toggleLaterFromLink: (tab, linkUrl) => toggleLaterFromLink(tab, linkUrl) };
+globalThis.__drtTest = {
+  toggleLaterFromLink: (tab, linkUrl) => toggleLaterFromLink(tab, linkUrl),
+  toggleLaterForTab: (tab) => toggleLaterForTab(tab),
+};
 
 async function toggleLaterFromLink(tab, linkUrl) {
   const url = normalizeUrl(linkUrl);
@@ -64,7 +67,15 @@ async function toggleLaterFromLink(tab, linkUrl) {
 }
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'highlight-selection' && tab) highlightSelection(tab).catch((e) => console.warn('highlight', e));
+  if (command === 'toggle-read-later' && tab) toggleLaterForTab(tab).catch((e) => console.warn('read later', e));
 });
+
+/** Keyboard shortcut: flag (or unflag) the page open in the tab. */
+async function toggleLaterForTab(tab) {
+  const url = normalizeUrl(tab.url ?? '');
+  if (!url || !(await isTracked(originOf(url)))) return;
+  await toggleReadLater(url, tab.title || '');
+}
 
 /** Show "Highlight selection" in the right-click menu only on tracked sites. */
 let menuSync = Promise.resolve();

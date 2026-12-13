@@ -15,9 +15,9 @@ A Chrome extension (Manifest V3) that keeps track of which documentation pages y
   - No badge: not read yet, or the site is not tracked.
 - **Looks like Chrome.** The side panel follows the look of Chrome's own side panels (pill buttons, Chrome's colors, light and dark mode) with plain HTML and CSS, no UI library.
 - **Diff view.** The side panel lists new, removed and modified blocks. Modified blocks show word-level changes. Unchanged content is collapsed and you can expand it.
-- **Dismiss pages.** Looked at a page and it is not for you? Click **Dismiss (not interested)**. The badge shows a grey `✗`, content changes on that page are no longer reported, and you can undo it.
+- **Dismiss pages.** Looked at a page and it is not for you? Click **Dismiss**. The badge shows a grey `✗`, content changes on that page are no longer reported, and you can undo it.
 - **Read single sections.** The side panel lists the page's sections (each heading and the content up to the next one) with a checkbox. Ticked sections get a `✓ read` label next to their heading in the page. If a ticked section's content changes later, it is flagged as changed in the panel and in the page, without affecting the rest.
-- **Read later.** Flag pages you want to come back to and work through, for example ones you need to set something up for before you can apply them. Flag the open page with **Read later** in the side panel, or any page from its link in the site's menu with a right-click (**Read later: flag / unflag this page**), without opening it. Flagged pages get a purple `⚑` in the site's menu, next to their read status, and the side panel lists them first on every visit to the site, oldest first, each with an optional note on what you need first. The flag is independent of the read status: a page stays flagged after you read it until you click **Remove**. Dismissing a page removes its flag.
+- **Read later.** Flag pages you want to come back to and work through, for example ones you need to set something up for before you can apply them. Flag the open page with **Read later** in the side panel or `Alt+Shift+L`, or any page from its link in the site's menu with a right-click (**Read later: flag / unflag this page**), without opening it. Flagged pages get a purple `⚑` in the site's menu, next to their read status, and the side panel lists them first on every visit to the site, oldest first, each with an optional note on what you need first. Long lists show the first three (**Show all** for the rest), and the list folds away if you prefer. The flag is independent of the read status: a page stays flagged after you read it until you remove it (the side panel reminds you), with **✕** on its row or the **Read later** button. Dismissing a page removes its flag, and **Undo dismiss** puts it back with its note.
 
   ![Side panel with the read-later list](docs/sidepanel-later.png)
 
@@ -31,7 +31,7 @@ A Chrome extension (Manifest V3) that keeps track of which documentation pages y
 
   ![Highlighted text on a docs page](docs/page-highlights.png)
 
-- **Marks in the site's menu.** In the site's own sidebar and navigation menus, links to pages you have read get a green `✓`, and links to pages that changed since you read them get an orange `●`, partly read pages get a blue `◐`, and dismissed pages get a grey `✗`. Marks update as soon as you mark a page as read, and also on links the site renders later (collapsed sections, single-page docs apps). You can turn this off in the side panel.
+- **Marks in the site's menu.** In the site's own sidebar and navigation menus, links to pages you have read get a green `✓`, and links to pages that changed since you read them get an orange `↻`, partly read pages get a blue `◐`, and dismissed pages get a grey `✗`. Each status has its own shape, not only its own colour, a label for screen readers, and a lighter palette on dark-themed sites. **What the marks mean** at the bottom of the side panel explains them. Marks update as soon as you mark a page as read, and also on links the site renders later (collapsed sections, single-page docs apps). You can turn this off in the side panel.
 
   ![Site sidebar with a changed page marked](docs/sidebar-marks.png)
 
@@ -56,11 +56,11 @@ Requires Chrome 116 or later.
 2. Click **Track this site** and accept Chrome's permission prompt.
 3. When you finish reading a page, click **Mark as read**.
 4. When you come back later, check the badge. If it shows `!`, open the side panel to see what changed, then click **Mark changes as read** to save the new version as your snapshot.
-5. Not interested in a page? Click **Dismiss (not interested)**.
+5. Not interested in a page? Click **Dismiss**.
 6. On long pages, tick the sections you have read as you go. The page shows as partly read (`◐`) until you mark it as read.
 7. Highlight anything you want to remember: select it and press `Alt+Shift+H` (or use the side panel or the right-click menu).
-8. Use the site's sidebar as a map: `✓` means read, `●` means changed since you read it, `◐` means partly read, `✗` means dismissed, `⚑` means flagged to read later. To hide these marks, clear **Show marks in the site's menu** at the bottom of the side panel.
-9. Flag pages to come back to with **Read later**, or right-click their link in the site's menu. The side panel lists them first whenever you visit the site.
+8. Use the site's sidebar as a map: `✓` means read, `↻` means changed since you read it, `◐` means partly read, `✗` means dismissed, `⚑` means flagged to read later. To hide these marks, clear **Show marks in the site's menu** at the bottom of the side panel.
+9. Flag pages to come back to with **Read later** or `Alt+Shift+L`, or right-click their link in the site's menu. The side panel lists them first whenever you visit the site.
 
 To stop tracking a site, click **Stop tracking this site** at the bottom of the side panel. This revokes the permission for that site. Your saved pages for the site are kept.
 
@@ -71,7 +71,7 @@ To stop tracking a site, click **Stop tracking this site** at the bottom of the 
 | `storage`, `unlimitedStorage` | Save page snapshots locally. Snapshots of many doc pages can exceed the default 10 MB quota. |
 | `sidePanel` | Show the status and diff in the side panel. |
 | `scripting` | Extract the text of the current page on tracked sites, and add the read/changed marks to links in the site's menus. |
-| `contextMenus` | Add **Highlight selection** to the right-click menu, only on tracked sites. |
+| `contextMenus` | Add **Highlight selection** and **Read later: flag / unflag this page** to the right-click menu, only on tracked sites. |
 | `tabs` | Read the current tab's URL and title, to know which page you are on and whether its site is tracked. |
 | Optional host permissions (`http://*/*`, `https://*/*`) | Requested at runtime, one site at a time, only when you click **Track this site**. |
 
@@ -120,7 +120,7 @@ scripts/                     icon generator and ZIP build (Python 3)
 - Change detection runs when you visit a page. The extension does not poll sites in the background.
 - Sections are detected from `h2`–`h6` headings in the page's main content. Section marks in the page are matched by heading text.
 - A highlight is found again by its text and the text around it. If that text is edited, the highlight is reported as not found.
-- The keyboard shortcut can be changed or may be taken by another extension: see `chrome://extensions/shortcuts`.
+- The keyboard shortcuts (`Alt+Shift+H`, `Alt+Shift+L`; on a Mac, Alt is Option) can be changed, or may be taken by another extension: see `chrome://extensions/shortcuts` (`brave://extensions/shortcuts` in Brave).
 - Menu marks apply to links inside `nav`, `aside`, `[role=navigation]` and elements whose class or id contains `sidebar` or `sidenav`. Menus built with other markup are not marked. The mark is a small element added at the end of each link, so a docs theme's own styling of the active item does not hide it; the current page's item is marked even when the site renders it without a real link (`aria-current="page"`).
 - Menu marks reflect the status from your last visit to each page. A page that changed but that you have not visited since is still shown as `✓`.
 - Pages that load their content long after the page itself has loaded may need the side panel to be reopened.

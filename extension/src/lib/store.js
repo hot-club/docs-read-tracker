@@ -80,7 +80,11 @@ export async function savePage(url, { title, blocks, hash }) {
 export async function dismissPage(url, title) {
   const prev = await getPage(url);
   const now = Date.now();
+  // Dismissing takes the page off Read later; keep the entry so Undo dismiss can bring it back.
+  const later = (await getReadLater(new URL(url).origin))[url];
   const rec = { ...prev, url, title: title || prev?.title, status: 'dismissed', dismissedAt: now, readAt: prev?.readAt ?? now };
+  if (later) rec.laterBefore = later;
+  else delete rec.laterBefore;
   await chrome.storage.local.set({ [pageKey(url)]: rec });
   await updateIndex(url, { ...rec, readAt: now });
   await setReadLater(url, false);
@@ -90,8 +94,11 @@ export async function dismissPage(url, title) {
 /** Undo a dismissal: back to read (if it had a snapshot) or to not read. */
 export async function undismissPage(url) {
   const rec = await getPage(url);
+  const later = rec?.laterBefore;
+  if (later) await setReadLater(url, true, later, later.addedAt);
   if (!rec?.hash) return forgetPage(url);
   delete rec.dismissedAt;
+  delete rec.laterBefore;
   rec.status = 'read';
   await chrome.storage.local.set({ [pageKey(url)]: rec });
   await updateIndex(url, rec);
@@ -231,7 +238,7 @@ export async function getReadLater(origin) {
 }
 
 /** Flag (on = true) or unflag a page as "read later". patch: { title?, note? } */
-export async function setReadLater(url, on, patch = {}) {
+export async function setReadLater(url, on, patch = {}, addedAt = undefined) {
   const origin = new URL(url).origin;
   const all = await getReadLater(origin);
   if (!on && !all[url]) return;
@@ -239,7 +246,7 @@ export async function setReadLater(url, on, patch = {}) {
     const prev = all[url];
     all[url] = {
       title: patch.title || prev?.title || url,
-      addedAt: prev?.addedAt ?? Date.now(),
+      addedAt: prev?.addedAt ?? addedAt ?? Date.now(),
       note: patch.note ?? prev?.note ?? '',
     };
   } else {

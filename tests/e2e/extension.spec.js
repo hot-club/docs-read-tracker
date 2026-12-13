@@ -145,6 +145,12 @@ test('marks read and changed pages in the site sidebar', async () => {
   expect(await status(docs, '#toc-install')).toBeNull();
   await expect(docs.locator('#side-start > .drt-mark')).toBeVisible();
   await expect(docs.locator('#side-start > .drt-mark')).toHaveText('✓');
+  // Screen readers get a word, not just a glyph.
+  await expect(docs.locator('#side-start > .drt-mark')).toHaveAttribute('aria-label', 'Read');
+  // On a dark theme (light link text) the marks switch to the lighter palette.
+  await expect(docs.locator('#side-start > .drt-mark')).not.toHaveAttribute('data-dark', '');
+  await docs.addStyleTag({ content: '.sidebar a { color: #e6edf3 !important; }' });
+  await expect(docs.locator('#side-start > .drt-mark')).toHaveAttribute('data-dark', '');
 
   // Another page of the site shows the mark, also on links the site renders later.
   await docs.goto(`${server.origin}/docs/api/`);
@@ -279,7 +285,7 @@ test('dismiss a page as not interesting, and undo it', async () => {
   await panel.goto(`chrome-extension://${extId}/src/sidepanel/sidepanel.html?tabId=${tabId}`);
 
   await expect(panel.locator('#status-text')).toHaveText('Not read yet');
-  await panel.getByRole('button', { name: 'Dismiss (not interested)' }).click();
+  await panel.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(panel.locator('#status-text')).toHaveText('Dismissed · not interested');
   await expect.poll(() => badge(tabId)).toBe('✗');
   await expect(panel.locator('#site-heading')).toHaveText('Pages on this site (0 read · 1 dismissed)');
@@ -307,7 +313,7 @@ test('dismiss a page as not interesting, and undo it', async () => {
 
   // A read page can be dismissed too; undo brings it back as read.
   await panel.getByRole('button', { name: 'Mark as read' }).click();
-  await panel.getByRole('button', { name: 'Dismiss (not interested)' }).click();
+  await panel.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(panel.locator('#status-text')).toHaveText('Dismissed · not interested');
   await panel.getByRole('button', { name: 'Undo dismiss' }).click();
   await expect(panel.locator('#status-text')).toHaveText('Read · no changes');
@@ -423,7 +429,7 @@ test('a page with sections marked is partly read until it is marked as read', as
   // Mark as read wins over partly read; forgetting the page brings partly read back.
   await box('Install').check();
   await expect(panel.locator('#status-text')).toHaveText('Partly read');
-  await panel.getByRole('button', { name: 'Mark as read' }).click();
+  await panel.getByRole('button', { name: 'Mark all as read' }).click();
   await expect(panel.locator('#status-text')).toHaveText('Read · no changes');
   await expect.poll(sideMark).toBe('read');
   await panel.getByRole('button', { name: 'Forget this page' }).click();
@@ -456,11 +462,18 @@ test('flag pages as read later from the panel or a menu link, with a note', asyn
   const toggle = panel.locator('#later-toggle');
   const rows = panel.locator('#later li');
 
-  // The current page, from the panel.
+  // Empty list: still shown, saying how to flag pages.
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
-  await expect(panel.locator('#later-section')).toBeHidden();
+  await expect(panel.locator('#later-section')).toBeVisible();
+  await expect(panel.locator('#later-heading')).toHaveText('Read later on this site (0)');
+  await expect(panel.locator('#later-help')).toContainText('No pages flagged yet');
+  await expect(panel.locator('#later-help')).toContainText('Alt+Shift+L');
+
+  // The current page, from the panel. The label stays the same; aria-pressed carries the state.
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(toggle).toHaveText(/^\s*⚑\s*Read later\s*$/);
+  await expect(panel.locator('#later-help')).not.toContainText('No pages flagged yet');
   await expect(panel.locator('#later-heading')).toHaveText('Read later on this site (1)');
   await expect(rows.first().locator('a')).toHaveText('Getting started · Example Docs');
   await expect(later('#side-start')).toHaveText('⚑');
@@ -484,6 +497,31 @@ test('flag pages as read later from the panel or a menu link, with a note', asyn
   await panel.locator('#secs label', { hasText: 'Install' }).locator('input').check();
   await expect.poll(() => docs.locator('#side-start > .drt-mark').allTextContents()).toEqual(['◐', '⚑']);
   await expect(rows.first().locator('.dot')).toHaveClass(/partial/);
+
+  // Long lists show the first 3 (oldest first) and a Show all button.
+  const extra = ['/docs/extra-1/', '/docs/extra-2/'].map((p) => `${server.origin}${p}`);
+  for (const u of extra) {
+    await sw.evaluate(async ([id, x]) => globalThis.__drtTest.toggleLaterFromLink(await chrome.tabs.get(id), x), [tabId, u]);
+  }
+  await expect(panel.locator('#later-heading')).toHaveText('Read later on this site (4)');
+  await expect(rows).toHaveCount(3);
+  await panel.locator('#later-more').click();
+  await expect(rows).toHaveCount(4);
+  await panel.locator('#later-more').click();
+  await expect(rows).toHaveCount(3);
+  for (const u of extra) {
+    await sw.evaluate(async ([id, x]) => globalThis.__drtTest.toggleLaterFromLink(await chrome.tabs.get(id), x), [tabId, u]);
+  }
+  await expect(panel.locator('#later-more')).toBeHidden();
+
+  // The list folds, and stays folded after a reload.
+  await panel.locator('#later-section > summary').click();
+  await expect(rows.first()).toBeHidden();
+  await expect.poll(() => panel.evaluate(() => localStorage.getItem('laterOpen'))).toBe('false');
+  await panel.reload();
+  await expect(panel.locator('#later li').first()).toBeHidden();
+  await panel.locator('#later-section > summary').click();
+  await expect(rows.first()).toBeVisible();
 
   // The right-click item toggles: a second time removes it.
   await sw.evaluate(async ([id, u]) => globalThis.__drtTest.toggleLaterFromLink(await chrome.tabs.get(id), u), [tabId, linkUrl]);
@@ -510,11 +548,36 @@ test('flag pages as read later from the panel or a menu link, with a note', asyn
     await sw.evaluate(async ([id, u]) => globalThis.__drtTest.toggleLaterFromLink(await chrome.tabs.get(id), u), [tabId, linkUrl]);
   }
 
-  // Dismissing a page takes it off the list.
+  // Reading a flagged page keeps it in Read later, and the panel says so.
   await panel.reload();
-  await panel.getByRole('button', { name: 'Dismiss (not interested)' }).click();
-  await expect(panel.locator('#later-section')).toBeHidden();
+  await panel.getByRole('button', { name: 'Mark all as read' }).click();
+  await expect(panel.locator('#status-text')).toHaveText('Read · no changes');
+  await expect(panel.locator('#later-hint')).toHaveText('You have read it, and it stays in Read later until you remove it.');
+  await expect(later('#side-start')).toHaveText('⚑');
+
+  // Dismissing a page takes it off the list; Undo dismiss brings it back with its note.
+  await rows.first().locator('.note').fill('Set up the CI runner');
+  await rows.first().locator('.note').press('Enter');
+  await panel.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(panel.locator('#status-detail')).toContainText('Undo also puts it back in Read later');
+  await expect(panel.locator('#later-heading')).toHaveText('Read later on this site (0)');
   await expect(later('#side-start')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Undo dismiss' }).click();
+  await expect(panel.locator('#later-heading')).toHaveText('Read later on this site (1)');
+  await expect(rows.first().locator('.note')).toHaveValue('Set up the CI runner');
+  await expect(later('#side-start')).toHaveText('⚑');
+
+  // The keyboard shortcut toggles the open page.
+  await sw.evaluate(async (id) => globalThis.__drtTest.toggleLaterForTab(await chrome.tabs.get(id)), tabId);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(later('#side-start')).toHaveCount(0);
+  await sw.evaluate(async (id) => globalThis.__drtTest.toggleLaterForTab(await chrome.tabs.get(id)), tabId);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+
+  // The legend explains every mark.
+  await panel.locator('#legend summary').click();
+  await expect(panel.locator('#legend li')).toHaveCount(6);
+  if (process.env.SCREENSHOT) await panel.locator('.bottom').screenshot({ path: path.join(root, 'docs/sidepanel-legend.png') });
 
   await docs.close();
   await panel.close();

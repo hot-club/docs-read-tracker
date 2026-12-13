@@ -30,7 +30,7 @@ export function applyMarks(statuses, later = {}) {
 
   // The mark is a real element, not a ::after pseudo-element: docs themes often draw
   // the active item's indicator with ::before/::after, which would override ours.
-  const STYLE_ID = 'drt-style-v3';
+  const STYLE_ID = 'drt-style-v4';
   if (!document.getElementById(STYLE_ID)) {
     document.querySelectorAll('style[id^="drt-style"]').forEach((n) => n.remove());
     const style = document.createElement('style');
@@ -40,7 +40,7 @@ export function applyMarks(statuses, later = {}) {
         all: unset !important;
         display: inline-block !important;
         margin-inline-start: .4em !important;
-        font-size: .8em !important;
+        font-size: max(.9em, 12px) !important;
         font-weight: 700 !important;
         line-height: 1 !important;
         text-decoration: none !important;
@@ -49,17 +49,31 @@ export function applyMarks(statuses, later = {}) {
         pointer-events: none !important;
       }
       .drt-mark[data-s="read"] { color: #1a7f37 !important; }
-      .drt-mark[data-s="changed"] { color: #d4700b !important; }
+      .drt-mark[data-s="changed"] { color: #bc4c00 !important; }
       .drt-mark[data-s="partial"] { color: #1f5fd6 !important; }
-      .drt-mark[data-s="dismissed"] { color: #8c959f !important; }
+      .drt-mark[data-s="dismissed"] { color: #6e7781 !important; }
       .drt-mark[data-s="later"] { color: #8250df !important; }
+      .drt-mark[data-dark][data-s="read"] { color: #4ac26b !important; }
+      .drt-mark[data-dark][data-s="changed"] { color: #f0883e !important; }
+      .drt-mark[data-dark][data-s="partial"] { color: #6ca4f8 !important; }
+      .drt-mark[data-dark][data-s="dismissed"] { color: #9198a1 !important; }
+      .drt-mark[data-dark][data-s="later"] { color: #c297ff !important; }
       a[${ATTR}="dismissed"] { opacity: .65; }`;
     (document.head || document.documentElement).append(style);
   }
 
-  const GLYPH = { read: '✓', changed: '●', partial: '◐', dismissed: '✗', later: '⚑' };
+  // Each status has its own shape, not only its own colour (colour-blind users, unknown site backgrounds).
+  const GLYPH = { read: '✓', changed: '↻', partial: '◐', dismissed: '✗', later: '⚑' };
   const LABEL = {
-    read: 'read', changed: 'changed since read', partial: 'partly read', dismissed: 'dismissed', later: 'read later',
+    read: 'Read', changed: 'Changed since you read it', partial: 'Partly read', dismissed: 'Dismissed', later: 'Read later',
+  };
+  // Light text on the link means a dark theme: use the lighter palette there.
+  const isDark = (a) => {
+    const c = getComputedStyle(a).color;
+    const m = c.startsWith('rgb') && c.match(/[\d.]+/g);
+    if (!m) return false;
+    const [r, g, b] = m.map(Number);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 140;
   };
   const LATER_ATTR = 'data-drt-later';
   const here = normalize(location.href);
@@ -85,6 +99,7 @@ export function applyMarks(statuses, later = {}) {
       m = document.createElement('span');
       m.className = 'drt-mark';
       m.dataset.k = kind;
+      m.setAttribute('role', 'img');
       const later = kind === 'status' && a.querySelector(':scope > .drt-mark[data-k="later"]');
       if (later) later.before(m);
       else a.append(m);
@@ -93,7 +108,9 @@ export function applyMarks(statuses, later = {}) {
       m.dataset.s = value;
       m.textContent = GLYPH[value];
       m.title = `Docs Read Tracker: ${LABEL[value]}`;
+      m.setAttribute('aria-label', LABEL[value]);
     }
+    m.toggleAttribute('data-dark', isDark(a));
   };
 
   const setMark = (a, status, later) => {
