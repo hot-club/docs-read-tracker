@@ -105,6 +105,7 @@ npm run icons     # regenerates the PNG icons (Python 3, no dependencies)
 The end-to-end tests run a local docs site, mark a page as read, change the site's content, and check the badge, the diff, the reading list, the marks in the site's sidebar, dismissed pages, section marks, partly read pages, highlights, notes and Obsidian links on highlights, Read later and the Settings page. Permission prompts cannot be clicked in automation, so the test copy of the extension pre-grants `http://127.0.0.1/*`.
 
 Regenerate the README screenshots with `SCREENSHOT=1 npx playwright test`.
+Regenerate the Chrome Web Store screenshots and promo tile with `node scripts/store-shots.mjs` (saved in `store-assets/`). The listing texts, permission justifications and privacy answers are in [CHROMEWEBSTORE.md](CHROMEWEBSTORE.md).
 
 ### Project structure
 
