@@ -24,8 +24,10 @@ test.beforeAll(async () => {
   manifest.host_permissions = ['http://127.0.0.1/*'];
   await writeFile(manifestPath, JSON.stringify(manifest, null, 2));
 
+  // BROWSER_PATH runs the suite in another Chromium-based browser (e.g. Brave).
+  const browser = process.env.BROWSER_PATH ? { executablePath: process.env.BROWSER_PATH } : { channel: 'chromium' };
   context = await chromium.launchPersistentContext('', {
-    channel: 'chromium',
+    ...browser,
     args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`],
   });
   sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));

@@ -80,6 +80,7 @@ All data stays in your browser (`chrome.storage.local`). Nothing is sent to any 
 npm install
 npx playwright install chromium
 npm test          # unit tests (node:test) + end-to-end tests (Playwright, real Chromium with the extension loaded)
+BROWSER_PATH=/path/to/brave npx playwright test   # same end-to-end tests in another Chromium-based browser, e.g. Brave
 npm run zip       # builds dist/docs-read-tracker-<version>.zip for the Chrome Web Store
 npm run icons     # regenerates the PNG icons (Python 3, no dependencies)
 ```
