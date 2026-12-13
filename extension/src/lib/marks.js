@@ -26,52 +26,91 @@ export function applyMarks(statuses) {
   const state = (globalThis.__drtMarks ??= { statuses: {}, observer: null, timer: 0 });
   state.statuses = statuses || {};
 
-  if (!document.getElementById('drt-style')) {
+  // The mark is a real element, not a ::after pseudo-element: docs themes often draw
+  // the active item's indicator with ::before/::after, which would override ours.
+  const STYLE_ID = 'drt-style-v2';
+  if (!document.getElementById(STYLE_ID)) {
+    document.getElementById('drt-style')?.remove();
     const style = document.createElement('style');
-    style.id = 'drt-style';
+    style.id = STYLE_ID;
     style.textContent = `
-      a[${ATTR}]::after {
-        display: inline-block;
-        margin-inline-start: .4em;
-        font-size: .8em;
-        font-weight: 700;
-        line-height: 1;
-        text-decoration: none;
-        vertical-align: baseline;
+      .drt-mark {
+        all: unset !important;
+        display: inline-block !important;
+        margin-inline-start: .4em !important;
+        font-size: .8em !important;
+        font-weight: 700 !important;
+        line-height: 1 !important;
+        text-decoration: none !important;
+        vertical-align: baseline !important;
+        flex: none !important;
+        pointer-events: none !important;
       }
-      a[${ATTR}="read"]::after { content: "✓"; color: #1a7f37; }
-      a[${ATTR}="changed"]::after { content: "●"; color: #d4700b; }
-      a[${ATTR}="partial"]::after { content: "◐"; color: #1f5fd6; }
-      a[${ATTR}="dismissed"]::after { content: "✗"; color: #8c959f; }
+      .drt-mark[data-s="read"] { color: #1a7f37 !important; }
+      .drt-mark[data-s="changed"] { color: #d4700b !important; }
+      .drt-mark[data-s="partial"] { color: #1f5fd6 !important; }
+      .drt-mark[data-s="dismissed"] { color: #8c959f !important; }
       a[${ATTR}="dismissed"] { opacity: .65; }`;
     (document.head || document.documentElement).append(style);
   }
 
+  const GLYPH = { read: '✓', changed: '●', partial: '◐', dismissed: '✗' };
+  const LABEL = { read: 'read', changed: 'changed since read', partial: 'partly read', dismissed: 'dismissed' };
   const here = normalize(location.href);
-  const markAll = () => {
-    for (const a of document.querySelectorAll(`a[${ATTR}]`)) {
-      if (!(a.closest(NAV) && state.statuses[normalize(a.href)])) a.removeAttribute(ATTR);
+
+  // The link's target page, or null for in-page anchors (on-this-page TOC).
+  // The current page's item is often rendered as href="#" or without href, flagged with aria-current.
+  const target = (a) => {
+    const raw = a.getAttribute('href');
+    if (a.getAttribute('aria-current') === 'page' && (raw === null || raw === '' || raw === '#')) return here;
+    if (raw === null || raw.startsWith('#')) return null;
+    if (new URL(a.href).hash && normalize(a.href) === here) return null;
+    return normalize(a.href);
+  };
+
+  const setMark = (a, status) => {
+    let m = a.querySelector(':scope > .drt-mark');
+    if (!status) {
+      a.removeAttribute(ATTR);
+      m?.remove();
+      return;
     }
+    if (a.getAttribute(ATTR) !== status) a.setAttribute(ATTR, status);
+    if (!m) {
+      m = document.createElement('span');
+      m.className = 'drt-mark';
+      a.append(m);
+    }
+    if (m.dataset.s !== status) {
+      m.dataset.s = status;
+      m.textContent = GLYPH[status];
+      m.title = `Docs Read Tracker: ${LABEL[status]}`;
+    }
+  };
+
+  const markAll = () => {
+    const seen = new Set();
     for (const nav of document.querySelectorAll(NAV)) {
-      for (const a of nav.querySelectorAll('a[href]')) {
-        const raw = a.getAttribute('href');
-        // In-page anchors (on-this-page TOC) are not other pages.
-        if (raw.startsWith('#') || (new URL(a.href).hash && normalize(a.href) === here)) continue;
-        const status = state.statuses[normalize(a.href)];
-        if (status) {
-          if (a.getAttribute(ATTR) !== status) a.setAttribute(ATTR, status);
-        } else if (a.hasAttribute(ATTR)) {
-          a.removeAttribute(ATTR);
-        }
+      for (const a of nav.querySelectorAll('a[href], a[aria-current="page"]')) {
+        if (seen.has(a)) continue;
+        seen.add(a);
+        const t = target(a);
+        setMark(a, t ? state.statuses[t] : null);
       }
+    }
+    // Links that left the navigation, or whose status was cleared.
+    for (const a of document.querySelectorAll(`a[${ATTR}], a:has(> .drt-mark)`)) {
+      if (!seen.has(a)) setMark(a, null);
     }
   };
   markAll();
 
   // Sidebars are often rendered or expanded after load (SPA docs frameworks).
-  // Only childList changes are observed, so our own attribute writes don't loop.
+  // Only childList changes are observed (and our own marks ignored), so our writes do not loop.
   if (!state.observer) {
-    state.observer = new MutationObserver(() => {
+    const ours = (n) => n.nodeType === 1 && n.classList.contains('drt-mark');
+    state.observer = new MutationObserver((records) => {
+      if (records.every((r) => [...r.addedNodes, ...r.removedNodes].every(ours) || r.target.classList?.contains('drt-mark'))) return;
       clearTimeout(state.timer);
       state.timer = setTimeout(() => globalThis.__drtMarks.apply(), 150);
     });

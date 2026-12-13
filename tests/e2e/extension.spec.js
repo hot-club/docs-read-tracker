@@ -141,8 +141,8 @@ test('marks read and changed pages in the site sidebar', async () => {
   await expect.poll(() => status(docs, '#side-start')).toBe('read');
   expect(await status(docs, '#side-api')).toBeNull();
   expect(await status(docs, '#toc-install')).toBeNull();
-  const after = await docs.locator('#side-start').evaluate((a) => getComputedStyle(a, '::after').content);
-  expect(after).toBe('"✓"');
+  await expect(docs.locator('#side-start > .drt-mark')).toBeVisible();
+  await expect(docs.locator('#side-start > .drt-mark')).toHaveText('✓');
 
   // Another page of the site shows the mark, also on links the site renders later.
   await docs.goto(`${server.origin}/docs/api/`);
@@ -287,8 +287,8 @@ test('dismiss a page as not interesting, and undo it', async () => {
   await expect.poll(() => status(docs, '#side-api')).toBe('dismissed');
   await docs.goto(`${server.origin}/docs/start/`);
   await expect.poll(() => status(docs, '#side-api')).toBe('dismissed');
-  const after = await docs.locator('#side-api').evaluate((a) => getComputedStyle(a, '::after').content);
-  expect(after).toBe('"✗"');
+  await expect(docs.locator('#side-api > .drt-mark')).toBeVisible();
+  await expect(docs.locator('#side-api > .drt-mark')).toHaveText('✗');
 
   // Coming back: still dismissed, and content changes are not reported.
   server.state.version = 2;
@@ -395,8 +395,10 @@ test('a page with sections marked is partly read until it is marked as read', as
   await expect(panel.locator('#site-heading')).toHaveText('Pages on this site (0 read · 1 partly read)');
   await expect(panel.locator('#pages li .frac')).toHaveText('1/3');
   await expect.poll(sideMark).toBe('partial');
-  const after = await docs.locator('#side-start').evaluate((a) => getComputedStyle(a, '::after').content);
-  expect(after).toBe('"◐"');
+  await expect(docs.locator('#side-start > .drt-mark')).toBeVisible();
+  await expect(docs.locator('#side-start > .drt-mark')).toHaveText('◐');
+  // The theme's own ::after on the active item does not hide it, and the current item without a real link gets it too.
+  await expect(docs.locator('#side-current > .drt-mark')).toHaveText('◐');
 
   await box('Usage').check();
   await expect(panel.locator('#status-detail')).toContainText('2 of 3 sections read');
@@ -413,6 +415,7 @@ test('a page with sections marked is partly read until it is marked as read', as
   await expect(panel.locator('#status-text')).toHaveText('Not read yet');
   await expect.poll(() => badge(tabId)).toBe('');
   await expect.poll(sideMark).toBeNull();
+  await expect(docs.locator('.drt-mark')).toHaveCount(0);
   await expect(panel.locator('#site-section')).toBeHidden();
 
   // Mark as read wins over partly read; forgetting the page brings partly read back.

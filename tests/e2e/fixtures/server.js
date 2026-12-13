@@ -3,11 +3,17 @@ import http from 'node:http';
 // Tiny docs site whose content can be switched between versions during a test.
 export function startDocsServer() {
   const state = { version: 1 };
-  const page = (v) => `<!doctype html><html><head><title>Getting started · Example Docs</title></head><body>
+  const page = (v) => `<!doctype html><html><head><title>Getting started · Example Docs</title>
+<style>
+  /* Like many docs themes: the active item's indicator bar is drawn with ::after. */
+  .sidebar a { position: relative; }
+  .sidebar a.active::after { content: ""; position: absolute; left: -8px; top: 0; bottom: 0; width: 2px; background: green; }
+</style></head><body>
 <header><nav><a href="/">Home</a> <a href="/docs/api/">API</a></nav></header>
 <aside class="sidebar"><ul>
-  <li><a id="side-start" href="/docs/start/">Getting started</a></li>
+  <li><a id="side-start" class="active" href="/docs/start/">Getting started</a></li>
   <li><a id="side-api" href="/docs/api/">API reference</a></li>
+  <li><a id="side-current" class="active" aria-current="page" href="#">This page (current item without a real link)</a></li>
 </ul></aside>
 <main><article>
   <h1>Getting started</h1>

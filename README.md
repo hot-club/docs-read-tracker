@@ -115,7 +115,7 @@ scripts/                     icon generator and ZIP build (Python 3)
 - Sections are detected from `h2`–`h6` headings in the page's main content. Section marks in the page are matched by heading text.
 - A highlight is found again by its text and the text around it. If that text is edited, the highlight is reported as not found.
 - The keyboard shortcut can be changed or may be taken by another extension: see `chrome://extensions/shortcuts`.
-- Menu marks apply to links inside `nav`, `aside`, `[role=navigation]` and elements whose class or id contains `sidebar` or `sidenav`. Menus built with other markup are not marked.
+- Menu marks apply to links inside `nav`, `aside`, `[role=navigation]` and elements whose class or id contains `sidebar` or `sidenav`. Menus built with other markup are not marked. The mark is a small element added at the end of each link, so a docs theme's own styling of the active item does not hide it; the current page's item is marked even when the site renders it without a real link (`aria-current="page"`).
 - Menu marks reflect the status from your last visit to each page. A page that changed but that you have not visited since is still shown as `✓`.
 - Pages that load their content long after the page itself has loaded may need the side panel to be reopened.
 
