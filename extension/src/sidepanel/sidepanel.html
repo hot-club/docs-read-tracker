@@ -11,59 +11,72 @@
 <body>
   <header class="top">
     <p class="site"><span id="site"></span><span class="tracking" id="tracking" hidden>Tracking</span></p>
-    <h1 class="title" id="page-title">Docs Read Tracker</h1>
   </header>
 
   <main>
-    <section class="card" id="status" aria-live="polite">
-      <p class="status-line"><span class="dot" id="status-dot"></span><strong id="status-text">Loading…</strong></p>
-      <p class="muted" id="status-detail"></p>
-      <div class="actions" id="actions"></div>
-      <button type="button" class="later-toggle" id="later-toggle" aria-pressed="false" hidden>
-        <span class="flag" aria-hidden="true">⚑</span> <span id="later-toggle-text">Read later</span>
-      </button>
-      <p class="muted small" id="later-hint" hidden></p>
-    </section>
-
-    <details id="later-section" hidden>
+    <!-- Site-wide, pinned first: the pages to come back to on every visit. -->
+    <details class="zone fold" id="later-section" hidden>
       <summary><h2 id="later-heading">Read later on this site</h2></summary>
       <ul class="later" id="later"></ul>
       <button type="button" class="link more" id="later-more" hidden></button>
       <p class="muted small" id="later-help"></p>
     </details>
 
-    <section id="diff-section" hidden>
-      <div class="diff-head">
-        <h2>Changes since your last read</h2>
-        <label class="toggle"><input type="checkbox" id="only-changes" checked> Changes only</label>
+    <!-- Everything about the page that is open. -->
+    <section class="zone page" aria-labelledby="page-title">
+      <p class="eyebrow">This page</p>
+      <div class="card" id="status" aria-live="polite">
+        <h1 class="title" id="page-title">Docs Read Tracker</h1>
+        <p class="status-line"><span class="dot" id="status-dot"></span><strong id="status-text">Loading…</strong></p>
+        <p class="muted" id="status-detail"></p>
+        <div class="actions">
+          <span class="contents" id="actions"></span>
+          <button type="button" class="later-toggle" id="later-toggle" aria-pressed="false" hidden>
+            <span class="flag" aria-hidden="true">⚑</span> <span id="later-toggle-text">Read later</span>
+          </button>
+        </div>
+        <p class="muted small" id="later-hint" hidden></p>
+        <p class="secondary" id="secondary" hidden></p>
       </div>
-      <p class="summary" id="diff-summary"></p>
-      <div class="diff" id="diff"></div>
-    </section>
 
-    <section id="sec-section" hidden>
-      <h2 id="sec-heading">Sections</h2>
-      <p class="muted small">Tick a section when you have read it. If its content changes later, it is flagged here and in the page.</p>
-      <ul class="secs" id="secs"></ul>
-    </section>
+      <section id="diff-section" hidden>
+        <div class="diff-head">
+          <h2>Changes since your last read</h2>
+          <label class="toggle"><input type="checkbox" id="only-changes" checked> Changes only</label>
+        </div>
+        <p class="summary" id="diff-summary"></p>
+        <div class="diff" id="diff"></div>
+      </section>
 
-    <section id="hl-section" hidden>
-      <div class="diff-head">
-        <h2 id="hl-heading">Highlights on this page</h2>
-        <button type="button" class="btn" id="hl-add">Highlight selection</button>
-      </div>
-      <p class="muted small" id="hl-hint"></p>
-      <ul class="hls" id="hls"></ul>
-      <details id="hl-other" hidden>
-        <summary id="hl-other-heading">Highlights on other pages of this site</summary>
-        <div id="hl-other-list"></div>
+      <details class="fold" id="sec-section" hidden>
+        <summary><h2 id="sec-heading">Sections</h2></summary>
+        <p class="muted small" id="sec-help"></p>
+        <ul class="secs" id="secs"></ul>
       </details>
+
+      <section id="hl-section" hidden>
+        <div class="diff-head">
+          <h2 id="hl-heading">Highlights</h2>
+          <button type="button" class="btn small-btn" id="hl-add">Highlight selection</button>
+        </div>
+        <p class="muted small" id="hl-hint"></p>
+        <ul class="hls" id="hls"></ul>
+        <details id="hl-other" hidden>
+          <summary id="hl-other-heading">Highlights on other pages of this site</summary>
+          <div id="hl-other-list"></div>
+        </details>
+      </section>
     </section>
 
-    <section id="site-section" hidden>
-      <h2 id="site-heading">Pages read on this site</h2>
-      <p class="muted small">Status reflects your last visit to each page.</p>
+    <!-- Site-wide history. -->
+    <section class="zone" id="site-section" hidden>
+      <h2 id="site-heading">Pages on this site</h2>
+      <p class="muted small" id="site-summary"></p>
       <ul class="pages" id="pages"></ul>
+      <details class="dismissed-fold" id="dismissed-fold" hidden>
+        <summary id="dismissed-heading">Dismissed</summary>
+        <ul class="pages" id="pages-dismissed"></ul>
+      </details>
     </section>
   </main>
 

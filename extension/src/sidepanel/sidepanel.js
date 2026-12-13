@@ -9,6 +9,7 @@ import { diffBlocks, buildView, collapse } from '../lib/diff.js';
 import { setBadge } from '../lib/badge.js';
 import { splitSections, sectionStatuses, markSectionsInTab } from '../lib/sections.js';
 import { applyHighlights, scrollToHighlight, highlightSelection } from '../lib/highlights.js';
+import { siteSuffix, shortTitle } from '../lib/titles.js';
 
 // ?tabId=N pins the panel to one tab (used by the automated tests).
 const params = new URLSearchParams(location.search);
@@ -19,8 +20,15 @@ const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeSt
 // Short, unambiguous dates in the user's locale: "13 Dec", plus the year when it is not this year.
 const dayFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
 const dayYearFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const relFmt = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+const startOfDay = (t) => new Date(t).setHours(0, 0, 0, 0);
 const shortFmt = {
-  format: (t) => (new Date(t).getFullYear() === new Date().getFullYear() ? dayFmt : dayYearFmt).format(t),
+  // "today" and "yesterday" read faster than a column of identical dates.
+  format: (t) => {
+    const days = Math.round((startOfDay(Date.now()) - startOfDay(t)) / 86_400_000);
+    if (days === 0 || days === 1) return relFmt.format(-days, 'day');
+    return (new Date(t).getFullYear() === new Date().getFullYear() ? dayFmt : dayYearFmt).format(t);
+  },
 };
 const LATER_VISIBLE = 3; // Read later rows shown before "Show all"
 const STATUS_LABEL = {
@@ -29,7 +37,9 @@ const STATUS_LABEL = {
 let laterShowAll = false;
 let shortcuts = {}; // command name -> shortcut, e.g. { 'toggle-read-later': '⌥⇧L' }
 
-let state = { tab: null, origin: null, key: null, content: null, hash: null, rec: null };
+let state = { tab: null, origin: null, key: null, content: null, hash: null, rec: null, suffix: '' };
+/** A page title without the site's name repeated at the end. */
+const nice = (title) => shortTitle(title, state.suffix);
 let seq = 0;
 let pendingScroll = null; // { url, item }: scroll to a highlight once that page loads
 
@@ -50,27 +60,31 @@ function el(tag, props = {}, ...children) {
   return node;
 }
 
-function button(label, onClick, primary = false, title = '') {
-  const props = { type: 'button', class: primary ? 'btn primary' : 'btn', onclick: onClick };
+function button(label, onClick, primary = false, title = '', cls = '') {
+  const props = { type: 'button', class: cls || (primary ? 'btn primary' : 'btn'), onclick: onClick };
   if (title) props.title = title;
   return el('button', props, label);
 }
 
+// Rarely used actions are quiet text buttons under the card, so the one main action stands out.
 const DISMISS_TITLE = 'Not interested: hide this page from your lists and stop checking it for changes';
-const dismissButton = () => button('Dismiss', onDismiss, false, DISMISS_TITLE);
+const dismissButton = () => button('Dismiss', onDismiss, false, DISMISS_TITLE, 'link');
+const forgetButton = () => button('Forget this page', onForget, false, 'Delete what is saved about this page', 'link');
 
-function setStatus(kind, text, detail = '', actions = []) {
+function setStatus(kind, text, detail = '', actions = [], secondary = []) {
   $('status-dot').className = `dot ${kind}`;
   $('status-text').textContent = text;
   $('status-detail').textContent = detail;
   $('actions').replaceChildren(...actions);
+  $('secondary').replaceChildren(...secondary.flatMap((b, i) => (i ? [el('span', { 'aria-hidden': 'true' }, '·'), b] : [b])));
+  $('secondary').hidden = secondary.length === 0;
 }
 
 async function refresh() {
   const my = ++seq;
   const tab = await targetTab().catch(() => null);
   if (my !== seq) return;
-  state = { tab, origin: originOf(tab?.url), key: normalizeUrl(tab?.url ?? ''), content: null, hash: null, rec: null };
+  state = { tab, origin: originOf(tab?.url), key: normalizeUrl(tab?.url ?? ''), content: null, hash: null, rec: null, suffix: '' };
 
   $('diff-section').hidden = true;
   $('site-section').hidden = true;
@@ -99,6 +113,12 @@ async function refresh() {
 
   $('untrack').hidden = false;
   $('tracking').hidden = false;
+  const [idx, later] = await Promise.all([getIndex(state.origin), getReadLater(state.origin)]);
+  if (my !== seq) return;
+  // One title per page (by URL), so the open page is not counted twice.
+  const titles = { ...Object.fromEntries(Object.entries({ ...later, ...idx }).map(([u, v]) => [u, v.title])), [state.key]: tab.title };
+  state.suffix = siteSuffix(Object.values(titles));
+  $('page-title').textContent = nice(tab.title) || 'Docs Read Tracker';
   setStatus('', 'Reading the page…');
   renderHighlights();
   renderLater();
@@ -123,7 +143,7 @@ function renderPage() {
   if (rec?.status === 'dismissed') {
     const back = rec.laterBefore ? ' Undo also puts it back in Read later.' : '';
     setStatus('dismissed', 'Dismissed · not interested', `Dismissed: ${dateFmt.format(rec.dismissedAt)}.${back}`,
-      [button('Undo dismiss', onUndismiss)]);
+      [button('Undo dismiss', onUndismiss, true)]);
     updateLaterHint();
     setBadge(state.tab.id, 'dismissed');
     return;
@@ -141,8 +161,7 @@ function renderPage() {
   const when = dateFmt.format(rec.readAt);
   const times = rec.readCount > 1 ? ` · read ${rec.readCount} times` : '';
   if (rec.hash === hash) {
-    setStatus('read', 'Read · no changes', `Last read: ${when}${times}`,
-      [dismissButton(), button('Forget this page', onForget)]);
+    setStatus('read', 'Read · no changes', `Last read: ${when}${times}`, [], [dismissButton(), forgetButton()]);
     if (rec.status !== 'read') setPageStatus(state.key, 'read');
     updateLaterHint();
     setBadge(state.tab.id, 'read');
@@ -151,7 +170,7 @@ function renderPage() {
 
   renderSections();
   setStatus('changed', 'Changed since your last read', `Last read: ${when}${times}`,
-    [button('Mark changes as read', onMarkRead, true), dismissButton(), button('Forget this page', onForget)]);
+    [button('Mark changes as read', onMarkRead, true)], [dismissButton(), forgetButton()]);
   updateLaterHint();
   if (rec.status !== 'changed') setPageStatus(state.key, 'changed');
   setBadge(state.tab.id, 'changed');
@@ -196,31 +215,32 @@ function renderItem(item) {
 /** Not read yet, or partly read when some of its sections are marked (marked = number of marked sections). */
 function renderUnread(marked, done = 0, total = 0) {
   // When some sections are ticked, the button reads "Mark all as read": it saves the whole page.
-  const actions = [button(marked ? 'Mark all as read' : 'Mark as read', onMarkRead, true), dismissButton()];
+  const actions = [button(marked ? 'Mark all as read' : 'Mark as read', onMarkRead, true)];
+  const secondary = [dismissButton()];
   if (marked) {
     const detail = total ? `${done} of ${total} sections read` : `${marked} section${marked > 1 ? 's' : ''} marked`;
-    setStatus('partial', 'Partly read', `${detail}. Mark it as read when you finish it.`, actions);
+    setStatus('partial', 'Partly read', `${detail}. Mark it as read when you finish it.`, actions, secondary);
     setBadge(state.tab.id, 'partial');
   } else {
-    setStatus('unread', 'Not read yet', 'When you finish it, mark it as read to save a snapshot, or tick its sections as you go.', actions);
+    setStatus('unread', 'Not read yet', 'Mark it as read when you finish it, or tick its sections below as you go.', actions, secondary);
     setBadge(state.tab.id, 'unread');
   }
 }
 
 async function renderSiteList() {
   const idx = await getIndex(state.origin);
-  // Dismissed pages go last; otherwise most recent first.
-  const entries = Object.entries(idx).sort((a, b) => (a[1].status === 'dismissed') - (b[1].status === 'dismissed')
-    || b[1].readAt - a[1].readAt);
-  const count = (s) => entries.filter(([, v]) => v.status === s).length;
-  const read = count('read') + count('changed');
-  const parts = [`${read} read`];
+  const entries = Object.entries(idx).sort((a, b) => b[1].readAt - a[1].readAt); // most recent first
+  const count = (st) => entries.filter(([, v]) => v.status === st).length;
+  const parts = [`${count('read') + count('changed')} read`];
   if (count('changed')) parts.push(`${count('changed')} changed`);
   if (count('partial')) parts.push(`${count('partial')} partly read`);
   if (count('dismissed')) parts.push(`${count('dismissed')} dismissed`);
-  $('site-heading').textContent = `Pages on this site (${parts.join(' · ')})`;
-  $('pages').replaceChildren(...entries.map(([url, v]) => {
-    const link = el('a', { href: url, title: url }, v.title || new URL(url).pathname);
+  $('site-heading').textContent = `Pages on this site (${entries.length})`;
+  $('site-summary').textContent = parts.join(' · ');
+
+  const row = ([url, v]) => {
+    const name = nice(v.title) || new URL(url).pathname;
+    const link = el('a', { href: url, title: v.title ? `${v.title}\n${url}` : url }, name);
     link.addEventListener('click', (e) => {
       e.preventDefault();
       chrome.tabs.update(state.tab.id, { url });
@@ -231,8 +251,15 @@ async function renderSiteList() {
       el('span', { class: `dot ${v.status}`, title: label, role: 'img', 'aria-label': label }),
       link,
       v.status === 'partial' && v.total ? el('span', { class: 'frac', title: partly }, `${v.sections}/${v.total}`) : null,
-      el('time', { datetime: new Date(v.readAt).toISOString() }, shortFmt.format(v.readAt)));
-  }));
+      el('time', { datetime: new Date(v.readAt).toISOString(), title: dateFmt.format(v.readAt) }, shortFmt.format(v.readAt)));
+  };
+  // Dismissed pages are folded away at the end: you said you are not interested in them.
+  const active = entries.filter(([, v]) => v.status !== 'dismissed');
+  const dismissed = entries.filter(([, v]) => v.status === 'dismissed');
+  $('pages').replaceChildren(...active.map(row));
+  $('pages-dismissed').replaceChildren(...dismissed.map(row));
+  $('dismissed-heading').textContent = `Dismissed (${dismissed.length})`;
+  $('dismissed-fold').hidden = dismissed.length === 0;
   $('site-section').hidden = entries.length === 0;
 }
 
@@ -253,7 +280,22 @@ async function renderSections() {
   const statuses = sectionStatuses(sections, hashes, marks);
   const done = statuses.filter((s) => s === 'read').length;
   const changed = statuses.filter((s) => s === 'changed').length;
-  $('sec-heading').textContent = `Sections (${done} of ${sections.length} read${changed ? ` · ${changed} changed` : ''})`;
+  const ticked = Object.keys(marks).length > 0;
+  // A page read as a whole with no ticked sections: the list is optional, so it starts folded and
+  // says so, instead of a "0 of 7 read" that contradicts "Read".
+  const wholeRead = Boolean(state.rec) && !ticked;
+  $('sec-heading').textContent = wholeRead
+    ? `Sections (${sections.length})`
+    : `Sections (${done} of ${sections.length} read${changed ? ` · ${changed} changed` : ''})`;
+  $('sec-help').textContent = wholeRead
+    ? 'You read this page as a whole. Tick sections only if you want to follow them one by one.'
+    : 'Tick a section when you have read it. If it changes later, it is flagged here and in the page.';
+  // Reset the fold only when the page or that state changes, not on every re-render (a tick, say).
+  const mode = `${key}|${wholeRead}`;
+  if ($('sec-section').dataset.mode !== mode) {
+    $('sec-section').dataset.mode = mode;
+    $('sec-section').open = !wholeRead;
+  }
   if (!state.rec) renderUnread(Object.keys(marks).length, done, sections.length);
   const minLevel = Math.min(...sections.map((s) => s.level));
   $('secs').replaceChildren(...sections.map((s, i) => {
@@ -262,7 +304,7 @@ async function renderSections() {
     box.addEventListener('change', () => setSectionMark(key, s.id, box.checked ? hashes[i] : null,
       { title: content.title, total: sections.length }));
     const target = { title: s.title, occurrence: s.occurrence };
-    return el('li', { class: statuses[i], style: `padding-inline-start: ${(s.level - minLevel) * 14}px` },
+    return el('li', { class: statuses[i], style: `--indent: ${s.level - minLevel}` },
       el('label', { title: s.title }, box, el('span', {}, s.title)),
       statuses[i] === 'changed' ? el('span', { class: 'tag', title: 'Its content changed after you ticked it' }, 'Changed since read') : null,
       s.occurrence ? el('button', {
@@ -300,7 +342,7 @@ async function renderLater() {
   $('later').replaceChildren(...shown.map(([url, v]) => {
     const status = idx[url]?.status ?? 'unread';
     const statusLabel = idx[url]?.status === 'partial' ? 'Partly read' : STATUS_LABEL[status];
-    const name = v.title || new URL(url).pathname;
+    const name = nice(v.title) || new URL(url).pathname;
     const link = el('a', { href: url, title: url }, name);
     link.addEventListener('click', (e) => {
       e.preventDefault();
@@ -329,9 +371,9 @@ async function renderLater() {
   const shortcut = shortcuts['toggle-read-later'];
   const keys = shortcut ? [' Press ', el('kbd', {}, shortcut), ' to flag the page you are on.'] : [];
   $('later-help').replaceChildren(...(entries.length
-    ? ['To add more, right-click a link in the site\'s menu and choose ', el('strong', {}, 'Read later'), '.', ...keys]
-    : ['No pages flagged yet. Right-click a link in the site\'s menu and choose ', el('strong', {}, 'Read later'),
-      ', or use the ', el('strong', {}, 'Read later'), ' button above.', ...keys]));
+    ? ['Add more: right-click a link in the site\'s menu › ', el('strong', {}, 'Read later'), '.', ...keys]
+    : ['No pages flagged yet. Use the ', el('strong', {}, '⚑ Read later'), ' button below, or right-click a link in the site\'s menu › ',
+      el('strong', {}, 'Read later'), '.', ...keys]));
   $('later-section').hidden = false;
 }
 
@@ -372,7 +414,7 @@ async function renderHighlights() {
   // Page order first; highlights whose text is gone go last.
   const pos = (h) => found?.[h.id] ?? Infinity;
   const sorted = [...items].sort((a, b) => pos(a) - pos(b) || a.createdAt - b.createdAt);
-  $('hl-heading').textContent = `Highlights on this page${items.length ? ` (${items.length})` : ''}`;
+  $('hl-heading').textContent = `Highlights${items.length ? ` (${items.length})` : ''}`;
   $('hls').replaceChildren(...sorted.map((h) => {
     const missing = found && !(h.id in found);
     return el('li', { class: missing ? 'hl missing' : 'hl' },
@@ -395,7 +437,7 @@ async function renderHighlights() {
       chrome.tabs.update(tab.id, { url });
     };
     return [
-      el('h3', {}, el('a', { href: url, title: url, onclick: go(null) }, v.title || new URL(url).pathname)),
+      el('h3', {}, el('a', { href: url, title: url, onclick: go(null) }, nice(v.title) || new URL(url).pathname)),
       el('ul', { class: 'hls' }, ...v.items.map((h) => el('li', { class: 'hl' },
         el('q', {}, h.text),
         el('div', { class: 'meta' },
@@ -418,9 +460,9 @@ async function renderHint(message) {
     hint.textContent = message;
     return;
   }
-  hint.replaceChildren('Select text on the page, then click Highlight selection',
+  hint.replaceChildren('Select text on the page, then click the button',
     ...(cmd?.shortcut ? [', press ', el('kbd', {}, cmd.shortcut)] : []),
-    ' or right-click it and choose Highlight selection.');
+    ' or right-click it.');
 }
 
 $('hl-add').addEventListener('click', async () => {

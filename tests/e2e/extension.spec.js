@@ -223,7 +223,7 @@ test('highlights are saved, restored on the next visit and listed in the side pa
 
   await select('article > p:last-of-type', 'Legacy', 'supported.');
   await panel.getByRole('button', { name: 'Highlight selection' }).click();
-  await expect(panel.locator('#hl-heading')).toHaveText('Highlights on this page (2)');
+  await expect(panel.locator('#hl-heading')).toHaveText('Highlights (2)');
 
   // The page's DOM is untouched, so the page still counts as read with no changes.
   await docs.reload();
@@ -255,7 +255,7 @@ test('highlights are saved, restored on the next visit and listed in the side pa
   // From another page, the highlight is listed under "other pages" and links back to it.
   await docs.goto(`${server.origin}/docs/api/`);
   await panel.reload();
-  await expect(panel.locator('#hl-heading')).toHaveText('Highlights on this page');
+  await expect(panel.locator('#hl-heading')).toHaveText('Highlights');
   await expect(panel.locator('#hl-other-heading')).toHaveText('Highlights on other pages of this site (1)');
   await expect.poll(painted).toEqual([]);
   await panel.locator('#hl-other summary').click();
@@ -288,8 +288,9 @@ test('dismiss a page as not interesting, and undo it', async () => {
   await panel.getByRole('button', { name: 'Dismiss', exact: true }).click();
   await expect(panel.locator('#status-text')).toHaveText('Dismissed · not interested');
   await expect.poll(() => badge(tabId)).toBe('✗');
-  await expect(panel.locator('#site-heading')).toHaveText('Pages on this site (0 read · 1 dismissed)');
-  await expect(panel.locator('#pages li.dismissed .dot.dismissed')).toHaveCount(1);
+  await expect(panel.locator('#site-heading')).toHaveText('Pages on this site (1)');
+  await expect(panel.locator('#site-summary')).toHaveText('0 read · 1 dismissed');
+  await expect(panel.locator('#pages-dismissed li.dismissed .dot.dismissed')).toHaveCount(1);
 
   // The site's sidebar marks it with ✗, also after navigating to another page.
   await expect.poll(() => status(docs, '#side-api')).toBe('dismissed');
@@ -400,7 +401,8 @@ test('a page with sections marked is partly read until it is marked as read', as
   await expect(panel.locator('#status-detail')).toContainText('1 of 3 sections read');
   await expect(panel.locator('#status-dot')).toHaveClass(/partial/);
   await expect.poll(() => badge(tabId)).toBe('◐');
-  await expect(panel.locator('#site-heading')).toHaveText('Pages on this site (0 read · 1 partly read)');
+  await expect(panel.locator('#site-heading')).toHaveText('Pages on this site (1)');
+  await expect(panel.locator('#site-summary')).toHaveText('0 read · 1 partly read');
   await expect(panel.locator('#pages li .frac')).toHaveText('1/3');
   await expect.poll(sideMark).toBe('partial');
   await expect(docs.locator('#side-start > .drt-mark')).toBeVisible();
@@ -467,7 +469,7 @@ test('flag pages as read later from the panel or a menu link, with a note', asyn
   await expect(panel.locator('#later-section')).toBeVisible();
   await expect(panel.locator('#later-heading')).toHaveText('Read later on this site (0)');
   await expect(panel.locator('#later-help')).toContainText('No pages flagged yet');
-  await expect(panel.locator('#later-help')).toContainText('Alt+Shift+L');
+  await expect(panel.locator('#later-help')).toContainText(/Alt\+Shift\+L|Shift\+Alt\+L/);
 
   // The current page, from the panel. The label stays the same; aria-pressed carries the state.
   await toggle.click();
@@ -579,6 +581,58 @@ test('flag pages as read later from the panel or a menu link, with a note', asyn
   await expect(panel.locator('#legend li')).toHaveCount(6);
   if (process.env.SCREENSHOT) await panel.locator('.bottom').screenshot({ path: path.join(root, 'docs/sidepanel-legend.png') });
 
+  await docs.close();
+  await panel.close();
+});
+
+test('panel layout: quiet secondary actions, folded sections on a read page, short titles', async () => {
+  await sw.evaluate((origin) => chrome.storage.local.clear().then(() =>
+    chrome.storage.local.set({ sites: { [origin]: { addedAt: Date.now() } } })), server.origin);
+  server.state.version = 1;
+  const start = `${server.origin}/docs/start/`;
+  const docs = await context.newPage();
+  await docs.goto(start);
+  const tabId = await tabIdFor(start);
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${extId}/src/sidepanel/sidepanel.html?tabId=${tabId}`);
+
+  // Not read yet: one main action; Dismiss is a quiet link under it. Sections are open to tick.
+  await expect(panel.locator('#status-text')).toHaveText('Not read yet');
+  await expect(panel.locator('#actions button')).toHaveText(['Mark as read']);
+  await expect(panel.locator('#secondary button')).toHaveText(['Dismiss']);
+  await expect(panel.locator('#sec-section')).toHaveAttribute('open', '');
+
+  // Read as a whole: no "0 of 3 read", the optional list starts folded.
+  await panel.getByRole('button', { name: 'Mark as read' }).click();
+  await expect(panel.locator('#status-text')).toHaveText('Read · no changes');
+  await expect(panel.locator('#actions button')).toHaveCount(0);
+  await expect(panel.locator('#secondary button')).toHaveText(['Dismiss', 'Forget this page']);
+  await expect(panel.locator('#sec-heading')).toHaveText('Sections (3)');
+  await expect(panel.locator('#sec-help')).toContainText('You read this page as a whole');
+  await expect(panel.locator('#sec-section')).not.toHaveAttribute('open', '');
+  await expect(panel.locator('#secs')).toBeHidden();
+
+  // With a second page of the same site, the shared " · Example Docs" is dropped from the titles.
+  await expect(panel.locator('#page-title')).toHaveText('Getting started · Example Docs');
+  await sw.evaluate(async (origin) => {
+    const key = `index:${origin}`;
+    const idx = (await chrome.storage.local.get(key))[key];
+    idx[`${origin}/docs/api`] = { title: 'API reference · Example Docs', readAt: Date.now() - 86_400_000 * 3, status: 'read' };
+    await chrome.storage.local.set({ [key]: idx });
+  }, server.origin);
+  await panel.reload();
+  await expect(panel.locator('#page-title')).toHaveText('Getting started');
+  await expect(panel.locator('#pages li a')).toHaveText(['Getting started', 'API reference']);
+  await expect(panel.locator('#pages li a').first()).toHaveAttribute('title', /Getting started · Example Docs/);
+  // Recent dates read as words.
+  await expect(panel.locator('#pages li time').first()).toHaveText('today');
+  await expect(panel.locator('#site-heading')).toHaveText('Pages on this site (2)');
+  await expect(panel.locator('#site-summary')).toHaveText('2 read');
+
+  if (process.env.SCREENSHOT) {
+    await panel.setViewportSize({ width: 380, height: 760 });
+    await panel.screenshot({ path: path.join(root, 'docs/sidepanel-layout.png') });
+  }
   await docs.close();
   await panel.close();
 });

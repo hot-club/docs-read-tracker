@@ -1,6 +1,6 @@
 {
   "name": "docs-read-tracker",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "private": true,
   "description": "Chrome extension to track which documentation pages you have read and what changed since.",
   "type": "module",
