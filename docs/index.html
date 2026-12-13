@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Docs Read Tracker: know what you've read, and what changed since</title>
+<meta name="description" content="A browser extension for Chrome and Brave that remembers which documentation pages you have read, marks them in the site's own menu, and shows you exactly what changed since your last read. Everything stays in your browser.">
+<meta property="og:title" content="Docs Read Tracker">
+<meta property="og:description" content="Know which docs you've read, and what changed since. Marks in the site's menu, section-level progress, highlights and a Read later list. Local only.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="sidepanel-layout.png">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #1f1f1f);
+  --bg-soft: light-dark(#f8fafd, #282a2c);
+  --card: light-dark(#ffffff, #2b2c2f);
+  --ink: light-dark(#1f1f1f, #e3e3e3);
+  --ink-soft: light-dark(#474747, #c4c7c5);
+  --line: light-dark(#e1e3e1, #444746);
+  --accent: light-dark(#0b57d0, #a8c7fa);
+  --accent-ink: light-dark(#ffffff, #062e6f);
+  --accent-soft: light-dark(#d3e3fd, #004a77);
+  --green: light-dark(#146c2e, #6dd58c);
+  --orange: light-dark(#b45309, #fdba74);
+  --blue: light-dark(#0b57d0, #a8c7fa);
+  --grey: light-dark(#5e5e5e, #9aa0a6);
+  --purple: light-dark(#7438d2, #d0bcff);
+  --radius: 16px;
+  accent-color: var(--accent);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+img { max-width: 100%; height: auto; display: block; }
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+h1, h2, h3 { line-height: 1.2; letter-spacing: -0.015em; margin: 0; text-wrap: balance; }
+p { margin: 0; text-wrap: pretty; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 16px; top: 16px; background: var(--card); padding: 8px 12px; z-index: 10; }
+
+/* Top bar */
+header.top { border-bottom: 1px solid var(--line); }
+header.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; color: var(--ink); text-decoration: none; }
+.logo { width: 28px; height: 28px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: 16px; font-weight: 700; }
+nav.top-links { display: flex; gap: 20px; font-size: 15px; }
+nav.top-links a { color: var(--ink-soft); text-decoration: none; }
+nav.top-links a:hover { color: var(--ink); }
+@media (width < 640px) { nav.top-links .opt { display: none; } }
+
+/* Buttons */
+.btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 22px; border-radius: 999px; font-weight: 600; font-size: 15px; text-decoration: none; border: 1px solid transparent; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.ghost { border-color: var(--line); color: var(--accent); background: transparent; }
+.btn.ghost:hover { background: var(--bg-soft); }
+
+/* Hero */
+.hero { padding: 72px 0 56px; }
+.hero .wrap { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 56px; align-items: center; }
+@media (width < 860px) { .hero .wrap { grid-template-columns: minmax(0, 1fr); gap: 40px; } }
+.eyebrow { display: inline-block; max-width: 100%; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); padding: 4px 12px; border-radius: 999px; margin-bottom: 20px; }
+.hero h1 { font-size: clamp(2.2rem, 4.6vw, 3.4rem); margin-bottom: 20px; }
+.hero .lead { font-size: 1.2rem; color: var(--ink-soft); margin-bottom: 32px; max-width: 34em; }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.fineprint { font-size: 14px; color: var(--ink-soft); }
+.shot { border-radius: var(--radius); border: 1px solid var(--line); box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 12px 32px rgb(0 0 0 / .08); background: var(--card); overflow: hidden; }
+.hero .shot { width: min(100%, 380px); justify-self: center; }
+
+/* Marks strip */
+.marks { background: var(--bg-soft); border-block: 1px solid var(--line); padding: 28px 0; }
+.marks ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 32px; font-size: 15px; color: var(--ink-soft); }
+.marks li { display: flex; align-items: center; gap: 8px; }
+.marks b { font-size: 18px; width: 1.4em; text-align: center; }
+
+/* Sections */
+section.block { padding: 88px 0; }
+section.block.soft { background: var(--bg-soft); }
+.head { max-width: 40em; margin-bottom: 48px; }
+.head h2 { font-size: clamp(1.8rem, 3.2vw, 2.4rem); margin-bottom: 14px; }
+.head p { color: var(--ink-soft); font-size: 1.1rem; }
+
+/* Problem */
+.pains { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+@media (width < 760px) { .pains { grid-template-columns: 1fr; } }
+.pain { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+.pain h3 { font-size: 1.05rem; margin-bottom: 8px; }
+.pain p { color: var(--ink-soft); font-size: 15px; }
+
+/* Feature rows */
+.feature { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; }
+.feature + .feature { margin-top: 96px; }
+.feature.flip .text { order: 2; }
+@media (width < 860px) {
+  .feature { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .feature.flip .text { order: 0; }
+  .feature + .feature { margin-top: 64px; }
+}
+.feature h3 { font-size: 1.6rem; margin-bottom: 14px; }
+.feature .text > p { color: var(--ink-soft); font-size: 1.05rem; margin-bottom: 16px; }
+.feature ul { margin: 0; padding-left: 1.2em; color: var(--ink-soft); }
+.feature li + li { margin-top: 6px; }
+.feature .media { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; }
+.feature .media .shot.narrow { width: min(100%, 340px); }
+.k { font: 600 13px/1 ui-monospace, SFMono-Regular, Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; padding: 2px 6px; background: var(--card); color: var(--ink); white-space: nowrap; }
+
+/* Small features grid */
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 64px; }
+@media (width < 860px) { .grid3 { grid-template-columns: 1fr; } }
+.mini { border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; background: var(--card); }
+.mini h3 { font-size: 1.05rem; margin-bottom: 6px; }
+.mini p { font-size: 15px; color: var(--ink-soft); }
+
+/* Privacy */
+.privacy { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+@media (width < 860px) { .privacy { grid-template-columns: repeat(2, 1fr); } }
+@media (width < 520px) { .privacy { grid-template-columns: 1fr; } }
+.privacy div { border-top: 3px solid var(--accent); padding-top: 16px; }
+.privacy h3 { font-size: 1.05rem; margin-bottom: 6px; }
+.privacy p { font-size: 15px; color: var(--ink-soft); }
+
+/* Steps */
+ol.steps { list-style: none; counter-reset: s; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
+@media (width < 860px) { ol.steps { grid-template-columns: 1fr 1fr; } }
+@media (width < 520px) { ol.steps { grid-template-columns: 1fr; } }
+ol.steps li { counter-increment: s; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; font-size: 15px; color: var(--ink-soft); }
+ol.steps li::before { content: counter(s); display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; margin-bottom: 12px; }
+ol.steps strong { display: block; color: var(--ink); font-size: 1rem; margin-bottom: 4px; }
+
+/* Next */
+.next { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+@media (width < 760px) { .next { grid-template-columns: 1fr; } }
+.next .mini { border-style: dashed; }
+.tag { display: inline-block; font-size: 12px; font-weight: 600; color: var(--purple); border: 1px solid currentColor; border-radius: 999px; padding: 1px 10px; margin-bottom: 10px; }
+
+/* FAQ */
+.faq { max-width: 760px; }
+.faq details { border-bottom: 1px solid var(--line); padding: 18px 0; }
+.faq summary { cursor: pointer; font-weight: 600; font-size: 1.05rem; }
+.faq details p { margin-top: 10px; color: var(--ink-soft); }
+
+/* Final CTA */
+.final { text-align: center; padding: 96px 0; }
+.final h2 { font-size: clamp(1.8rem, 3.4vw, 2.6rem); margin-bottom: 16px; }
+.final p { color: var(--ink-soft); font-size: 1.1rem; margin-bottom: 32px; }
+.final .cta { justify-content: center; }
+
+footer { border-top: 1px solid var(--line); padding: 28px 0; font-size: 14px; color: var(--ink-soft); }
+footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+footer a { color: var(--ink-soft); }
+
+/* Illustrations */
+.mock { width: min(100%, 520px); font-size: 14px; }
+.mock-bar { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--bg-soft); }
+.mock-bar span { width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.mock-bar em { font-style: normal; font-size: 12px; color: var(--ink-soft); margin-left: 10px; background: var(--card); border-radius: 999px; padding: 2px 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mock-body { display: grid; grid-template-columns: 44% 1fr; min-height: 280px; }
+.mock-nav { border-right: 1px solid var(--line); padding: 14px 0; }
+.mock-nav p { padding: 4px 16px; display: flex; justify-content: space-between; gap: 8px; color: var(--ink); }
+.mock-nav .grp { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-soft); margin-top: 8px; }
+.mock-nav .cur { background: var(--accent-soft); border-radius: 0 999px 999px 0; margin-right: 10px; font-weight: 600; }
+.m { font-weight: 700; }
+.m.g { color: var(--green); } .m.o { color: var(--orange); } .m.b { color: var(--blue); } .m.p { color: var(--purple); } .m.x { color: var(--grey); }
+.mock-page { padding: 18px; display: flex; flex-direction: column; gap: 8px; }
+.mock-page h4 { margin: 0 0 4px; font-size: 18px; }
+.mock-page h5 { margin: 10px 0 2px; font-size: 14px; display: flex; gap: 8px; align-items: baseline; }
+.mock-page h5 small { font-size: 11px; font-weight: 600; color: var(--green); }
+.mock-page i { display: block; height: 8px; border-radius: 4px; background: var(--line); }
+.mock-text { padding: 20px 22px 24px; }
+.mock-text h4 { margin: 0 0 12px; font-size: 20px; }
+.mock-text p { margin-bottom: 10px; color: var(--ink-soft); line-height: 1.7; }
+.mock-text mark { background: light-dark(#fde293, #6b5a17); color: var(--ink); padding: 1px 0; border-radius: 2px; }
+@media (width < 420px) { .mock-body { grid-template-columns: 1fr; } .mock-page { display: none; } .mock-nav { border-right: 0; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#"><span class="logo" aria-hidden="true">✓</span> Docs Read Tracker</a>
+    <nav class="top-links" aria-label="Page">
+      <a class="opt" href="#features">Features</a>
+      <a class="opt" href="#privacy">Privacy</a>
+      <a href="#install">Install</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <span class="eyebrow">Free browser extension for Chrome and Brave</span>
+      <h1>Read the docs once. Know when they change.</h1>
+      <p class="lead">Docs Read Tracker remembers which documentation pages you have read, marks them right in the site's own menu, and shows you word by word what changed since your last read.</p>
+      <div class="cta">
+        <a class="btn primary" href="#install">Install the extension</a>
+        <a class="btn ghost" href="#features">See how it works</a>
+      </div>
+      <p class="fineprint">No account. No tracking. Your reading history never leaves your browser.</p>
+    </div>
+    <img class="shot" src="sidepanel-layout.png" width="380" height="760" fetchpriority="high"
+         alt="The extension's side panel in three parts: the Read later list, the status of the open page, and the pages read on the site.">
+  </div>
+</section>
+
+<div class="marks" aria-label="The marks the extension adds">
+  <ul class="wrap">
+    <li><b style="color:var(--green)" aria-hidden="true">✓</b> Read</li>
+    <li><b style="color:var(--orange)" aria-hidden="true">↻</b> Changed since you read it</li>
+    <li><b style="color:var(--blue)" aria-hidden="true">◐</b> Partly read</li>
+    <li><b style="color:var(--purple)" aria-hidden="true">⚑</b> Read later</li>
+    <li><b style="color:var(--grey)" aria-hidden="true">✗</b> Not for you</li>
+  </ul>
+</div>
+
+<section class="block">
+  <div class="wrap">
+    <div class="head">
+      <h2>Documentation is never finished. Your memory of it is.</h2>
+      <p>You study a framework's docs, build something, come back three months later, and have no idea what you already covered or what moved under your feet.</p>
+    </div>
+    <div class="pains">
+      <div class="pain"><h3>"Did I read this already?"</h3><p>Fifty pages into a docs site, every page looks familiar and none of them feel done.</p></div>
+      <div class="pain"><h3>Silent changes</h3><p>A default flips, a flag is deprecated, a step is added. Changelogs don't cover the guides, so you find out when something breaks.</p></div>
+      <div class="pain"><h3>Bookmarks and tabs pile up</h3><p>The page you meant to come back to after setting something up is lost among forty open tabs.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="block soft" id="features">
+  <div class="wrap">
+    <div class="head">
+      <h2>Everything you need to work through docs, and nothing you don't</h2>
+      <p>Turn on a site, read as usual, click <strong>Mark as read</strong>. The extension does the remembering.</p>
+    </div>
+
+    <article class="feature">
+      <div class="text">
+        <h3>See exactly what changed since you read it</h3>
+        <p>When you mark a page as read, the extension keeps a text snapshot of its main content. Next time you open the page, it compares, and the toolbar badge tells you at a glance.</p>
+        <ul>
+          <li>New, removed and modified paragraphs, code blocks and tables, with word-level changes.</li>
+          <li>Navigation, headers and footers are ignored, so only real content changes count.</li>
+          <li>One click on <strong>Mark changes as read</strong> and you're up to date.</li>
+        </ul>
+      </div>
+      <div class="media">
+        <img class="shot narrow" src="sidepanel-changes.png" width="380" height="720" loading="lazy"
+             alt="Side panel listing the paragraphs that were added, removed and changed on a docs page since the last read.">
+      </div>
+    </article>
+
+    <article class="feature flip">
+      <div class="text">
+        <h3>Your progress, painted on the site's own menu</h3>
+        <p>The docs sidebar becomes your map. Links to pages you've read get a green <b style="color:var(--green)">✓</b>, pages that changed since get an orange <b style="color:var(--orange)">↻</b>, and pages you've started get a blue <b style="color:var(--blue)">◐</b>.</p>
+        <ul>
+          <li>Each status has its own shape, not only its own colour, and a label for screen readers.</li>
+          <li>Works on collapsed sections and single-page docs apps that render links later.</li>
+          <li>Adapts its palette to dark-themed docs sites.</li>
+        </ul>
+      </div>
+      <div class="media">
+        <div class="shot mock" role="img" aria-label="Illustration: a documentation sidebar where read pages show a green check, a changed page an orange arrow, a partly read page a blue half circle and a flagged page a purple flag.">
+          <div class="mock-bar"><span></span><span></span><span></span><em>docs.example.dev/guide/config</em></div>
+          <div class="mock-body">
+            <nav class="mock-nav" aria-hidden="true">
+              <p class="grp">Getting started</p>
+              <p>Introduction <b class="m g">✓</b></p>
+              <p>Installation <b class="m g">✓</b></p>
+              <p>Quickstart <b class="m o">↻</b></p>
+              <p class="grp">Guides</p>
+              <p class="cur">Configuration <b class="m b">◐</b></p>
+              <p>Authentication <b class="m p">⚑</b></p>
+              <p>Deployment</p>
+              <p>Migrating to v3 <b class="m x">✗</b></p>
+            </nav>
+            <div class="mock-page" aria-hidden="true">
+              <h4>Configuration</h4>
+              <i style="width:92%"></i><i style="width:80%"></i><i style="width:86%"></i>
+              <h5>Environment variables <small>✓ read</small></h5>
+              <i style="width:90%"></i><i style="width:70%"></i>
+              <h5>Config file</h5>
+              <i style="width:88%"></i><i style="width:60%"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <article class="feature">
+      <div class="text">
+        <h3>Long page? Read it one section at a time</h3>
+        <p>Tick sections as you go. The page shows as partly read, with how far you got (<code>2/5</code>), until you finish it.</p>
+        <ul>
+          <li>Read sections get a quiet <strong>✓ read</strong> label next to their heading.</li>
+          <li>If a section you read changes later, only that section is flagged.</li>
+        </ul>
+      </div>
+      <div class="media">
+        <img class="shot narrow" src="sidepanel-sections.png" width="380" height="520" loading="lazy"
+             alt="Side panel listing the sections of a page with checkboxes, one of them flagged as changed.">
+      </div>
+    </article>
+
+    <article class="feature flip">
+      <div class="text">
+        <h3>Highlight what matters, find it again</h3>
+        <p>Select text and press <span class="k">Alt</span>+<span class="k">Shift</span>+<span class="k">H</span>. Highlights come back every time you open the page, and the side panel lists them for the whole site.</p>
+        <ul>
+          <li>Jump to any highlight with <strong>Go to</strong>.</li>
+          <li>If the text disappears from the page, the highlight is kept and flagged, never lost.</li>
+          <li>The page's HTML is never modified.</li>
+        </ul>
+      </div>
+      <div class="media">
+        <div class="shot mock" role="img" aria-label="Illustration: a documentation page about API tokens with two sentences highlighted in yellow.">
+          <div class="mock-bar"><span></span><span></span><span></span><em>docs.example.dev/guide/auth</em></div>
+          <div class="mock-text" aria-hidden="true">
+            <h4>Authentication</h4>
+            <p>Every request needs an API token. <mark>Tokens expire after 30 days, and the SDK does not refresh them for you.</mark> Create one in the dashboard under <code>Settings › Tokens</code>.</p>
+            <p>Pass the token in the <code>Authorization</code> header. <mark>Never ship a token in client-side code: use a short-lived session key instead.</mark></p>
+            <p>Revoked tokens stop working within a minute.</p>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <article class="feature">
+      <div class="text">
+        <h3>A Read later list that knows the site you're on</h3>
+        <p>Found a page you need to come back to once something is set up? Flag it with <span class="k">Alt</span>+<span class="k">Shift</span>+<span class="k">L</span>, or right-click its link in the site's menu without even opening it.</p>
+        <ul>
+          <li>Every time you visit the site, your Read later pages come first, oldest first.</li>
+          <li>Add a note on what you need before you can apply it.</li>
+          <li>Flagged pages get a purple <b style="color:var(--purple)">⚑</b> in the site's menu.</li>
+        </ul>
+      </div>
+      <div class="media">
+        <img class="shot narrow" src="sidepanel-later.png" width="380" height="640" loading="lazy"
+             alt="Side panel with a Read later list of three pages, each with a short note.">
+      </div>
+    </article>
+
+    <div class="grid3">
+      <div class="mini"><h3>Looks like your browser</h3><p>The side panel follows Chrome's own look, in light and dark mode.</p></div>
+      <div class="mini"><h3>Only what you use</h3><p>Turn any feature off in Settings. It disappears from the panel, the page and the menus, and your data is kept for when you turn it back on.</p></div>
+      <div class="mini"><h3>Keyboard first</h3><p>Highlight and flag pages without touching the mouse. Change the shortcuts any time.</p></div>
+      <div class="mini"><h3>Dismiss what's not for you</h3><p>Mark a page as not relevant and stop hearing about its changes. Undo any time.</p></div>
+      <div class="mini"><h3>Smart about URLs</h3><p><code>/intro</code>, <code>/intro/</code>, <code>/intro#setup</code> and <code>/intro?utm_source=x</code> all count as the same page.</p></div>
+      <div class="mini"><h3>Your data, exportable</h3><p>Download everything as JSON from Settings, whenever you want.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="block" id="privacy">
+  <div class="wrap">
+    <div class="head">
+      <h2>Private by design</h2>
+      <p>A reading history says a lot about what you work on. It stays with you.</p>
+    </div>
+    <div class="privacy">
+      <div><h3>Only the sites you choose</h3><p>You turn on each docs site yourself, and the browser asks your permission for it. The extension can't read any other site.</p></div>
+      <div><h3>Stored in your browser</h3><p>Snapshots, highlights and notes are saved locally. There is no server and no account.</p></div>
+      <div><h3>No analytics</h3><p>No tracking, no telemetry, no third-party scripts.</p></div>
+      <div><h3>Revocable in one click</h3><p><strong>Stop tracking</strong> removes the site's permission. Your saved pages are kept until you delete them.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="block soft" id="install">
+  <div class="wrap">
+    <div class="head">
+      <h2>Install in a minute</h2>
+      <p>Works in Chrome 116 or later and in Brave. Not on the Chrome Web Store yet, so you load it yourself.</p>
+    </div>
+    <ol class="steps">
+      <li><strong>Download</strong>Get the latest ZIP from the <a href="https://github.com/hot-club/docs-read-tracker/releases/latest">releases page</a> and unzip it.</li>
+      <li><strong>Open extensions</strong>Go to <code>chrome://extensions</code> (or <code>brave://extensions</code>) and turn on <em>Developer mode</em>.</li>
+      <li><strong>Load it</strong>Click <em>Load unpacked</em> and pick the unzipped folder. Pin the icon to the toolbar.</li>
+      <li><strong>Track a site</strong>Open a docs page, click the icon, choose <em>Track this site</em>, and start reading.</li>
+    </ol>
+  </div>
+</section>
+
+<section class="block">
+  <div class="wrap">
+    <div class="head">
+      <h2>Coming next</h2>
+      <p>Turning what you read into what you know.</p>
+    </div>
+    <div class="next">
+      <div class="mini"><span class="tag">Planned</span><h3>Notes on highlights</h3><p>Write a note in Markdown on any highlight, right from the side panel.</p></div>
+      <div class="mini"><span class="tag">Planned</span><h3>Obsidian integration</h3><p>Link highlights to notes in your Obsidian vault, choose a folder per site, and ask your AI assistant to save a summary straight into it.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="block soft">
+  <div class="wrap">
+    <div class="head"><h2>Questions</h2></div>
+    <div class="faq">
+    <details><summary>Is it free?</summary><p>Yes.</p></details>
+    <details><summary>Which browsers does it work in?</summary><p>Chrome 116 or later and Brave. Other Chromium browsers that support side panels should work too, but they aren't tested.</p></details>
+    <details><summary>Does it work on any documentation site?</summary><p>It works on any site you turn on. It reads the page's main content and leaves out navigation, headers, footers and sidebars, which suits typical docs sites.</p></details>
+    <details><summary>What happens if I stop tracking a site?</summary><p>The extension loses access to that site straight away. Your saved pages, sections and highlights for it are kept, so you can pick up where you left off if you turn it on again.</p></details>
+    <details><summary>Does it send my reading history anywhere?</summary><p>No. Everything is stored in your browser's local storage. You can export it as JSON from Settings.</p></details>
+    </div>
+  </div>
+</section>
+
+<section class="final">
+  <div class="wrap">
+    <h2>Stop re-reading docs you already know.</h2>
+    <p>Spend your time on what's new.</p>
+    <div class="cta"><a class="btn primary" href="#install">Install Docs Read Tracker</a></div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Docs Read Tracker</span>
+    <span><a href="https://github.com/hot-club/docs-read-tracker">GitHub</a> · <a href="https://github.com/hot-club/docs-read-tracker/blob/main/PRIVACY.md">Privacy policy</a></span>
+  </div>
+</footer>
+</body>
+</html>
