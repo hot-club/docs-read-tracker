@@ -182,6 +182,26 @@ footer a { color: var(--ink-soft); }
 .mock-text p { margin-bottom: 10px; color: var(--ink-soft); line-height: 1.7; }
 .mock-text mark { background: light-dark(#fde293, #6b5a17); color: var(--ink); padding: 1px 0; border-radius: 2px; }
 @media (width < 420px) { .mock-body { grid-template-columns: 1fr; } .mock-page { display: none; } .mock-nav { border-right: 0; } }
+
+/* Highlights & notes band */
+.hl-band { background: linear-gradient(light-dark(#fff8e1, #2a2614), var(--bg)); border-bottom: 1px solid var(--line); }
+.head.center { text-align: center; margin-inline: auto; max-width: 46em; }
+.hl-band h2 span { display: block; }
+.hl-band h2 span:last-child { color: var(--accent); }
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+@media (width < 900px) { .trio { grid-template-columns: minmax(0, 1fr); max-width: 520px; margin-inline: auto; } }
+.step { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / .05); }
+.step h3 { font-size: 1.2rem; display: flex; align-items: center; gap: 10px; }
+.step > p { color: var(--ink-soft); font-size: 15px; flex: 1; }
+.num { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 14px; font-weight: 700; flex: none; }
+.mini-mock { background: var(--bg-soft); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-height: 156px; font-size: 14px; line-height: 1.7; display: flex; flex-direction: column; gap: 10px; justify-content: center; }
+.mini-mock mark { background: light-dark(#fde293, #6b5a17); color: var(--ink); border-radius: 2px; }
+.mini-mock mark.noted { background: light-dark(#c2e7ff, #0f4c75); box-shadow: inset 0 -2px 0 var(--accent); }
+.note { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 8px 10px; font-size: 13px; color: var(--ink); }
+.ob { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--purple); width: fit-content; max-width: 100%; }
+.ob-icon { font-size: 11px; }
+.tag.ok { color: var(--green); }
+.step .tag { align-self: flex-start; margin: 0; }
 </style>
 </head>
 <body>
@@ -191,6 +211,7 @@ footer a { color: var(--ink-soft); }
   <div class="wrap">
     <a class="brand" href="#"><span class="logo" aria-hidden="true">✓</span> Docs Read Tracker</a>
     <nav class="top-links" aria-label="Page">
+      <a class="opt" href="#notes">Highlights &amp; notes</a>
       <a class="opt" href="#features">Features</a>
       <a class="opt" href="#privacy">Privacy</a>
       <a href="#install">Install</a>
@@ -205,7 +226,7 @@ footer a { color: var(--ink-soft); }
     <div>
       <span class="eyebrow">Free browser extension for Chrome and Brave</span>
       <h1>Read the docs once. Know when they change.</h1>
-      <p class="lead">Docs Read Tracker remembers which documentation pages you have read, marks them right in the site's own menu, and shows you word by word what changed since your last read.</p>
+      <p class="lead">Docs Read Tracker remembers which documentation pages you have read, marks them right in the site's own menu, and shows you word by word what changed since your last read. Highlight what matters and keep your notes on it.</p>
       <div class="cta">
         <a class="btn primary" href="#install">Install the extension</a>
         <a class="btn ghost" href="#features">See how it works</a>
@@ -226,6 +247,44 @@ footer a { color: var(--ink-soft); }
     <li><b style="color:var(--grey)" aria-hidden="true">✗</b> Not for you</li>
   </ul>
 </div>
+
+<section class="block hl-band" id="notes">
+  <div class="wrap">
+    <div class="head center">
+      <h2><span>Highlight what matters.</span> <span>Add your notes.</span> <span>Link Obsidian notes to the text.</span></h2>
+      <p>Docs are where you learn. Your notes are where you keep it. Docs Read Tracker ties the two together, on the exact sentence that made you stop.</p>
+    </div>
+    <div class="trio">
+      <article class="step">
+        <div class="mini-mock" aria-hidden="true">
+          <p>Tokens expire after <mark>30 days, and the SDK does not refresh them for you.</mark></p>
+        </div>
+        <h3><span class="num">1</span> Highlight what matters</h3>
+        <p>Select text and press <span class="k">Alt</span>+<span class="k">Shift</span>+<span class="k">H</span>. Your highlights come back every time you open the page, and the side panel lists them for the whole site, with <strong>Go to</strong>.</p>
+        <span class="tag ok">Available now</span>
+      </article>
+      <article class="step">
+        <div class="mini-mock" aria-hidden="true">
+          <p><mark class="noted">the SDK does not refresh them</mark></p>
+          <div class="note">📝 Add a refresh job before going to production. Check <code>expires_at</code>.</div>
+        </div>
+        <h3><span class="num">2</span> Add your notes</h3>
+        <p>Write a note in Markdown on any highlight, right from the side panel. Noted highlights stand out on the page, so you see your own thoughts next to the docs.</p>
+        <span class="tag">Coming soon</span>
+      </article>
+      <article class="step">
+        <div class="mini-mock" aria-hidden="true">
+          <p><mark class="noted">the SDK does not refresh them</mark></p>
+          <div class="ob"><span class="ob-icon">◆</span> Auth / Token refresh.md</div>
+          <div class="ob"><span class="ob-icon">◆</span> Projects / api-client.md</div>
+        </div>
+        <h3><span class="num">3</span> Link Obsidian notes</h3>
+        <p>Connect a highlight to the notes in your Obsidian vault, open them in one click, and choose a folder per docs site. Ask your AI assistant about a passage and save its summary straight into your vault.</p>
+        <span class="tag">Coming soon</span>
+      </article>
+    </div>
+  </div>
+</section>
 
 <section class="block">
   <div class="wrap">
@@ -317,29 +376,6 @@ footer a { color: var(--ink-soft); }
       </div>
     </article>
 
-    <article class="feature flip">
-      <div class="text">
-        <h3>Highlight what matters, find it again</h3>
-        <p>Select text and press <span class="k">Alt</span>+<span class="k">Shift</span>+<span class="k">H</span>. Highlights come back every time you open the page, and the side panel lists them for the whole site.</p>
-        <ul>
-          <li>Jump to any highlight with <strong>Go to</strong>.</li>
-          <li>If the text disappears from the page, the highlight is kept and flagged, never lost.</li>
-          <li>The page's HTML is never modified.</li>
-        </ul>
-      </div>
-      <div class="media">
-        <div class="shot mock" role="img" aria-label="Illustration: a documentation page about API tokens with two sentences highlighted in yellow.">
-          <div class="mock-bar"><span></span><span></span><span></span><em>docs.example.dev/guide/auth</em></div>
-          <div class="mock-text" aria-hidden="true">
-            <h4>Authentication</h4>
-            <p>Every request needs an API token. <mark>Tokens expire after 30 days, and the SDK does not refresh them for you.</mark> Create one in the dashboard under <code>Settings › Tokens</code>.</p>
-            <p>Pass the token in the <code>Authorization</code> header. <mark>Never ship a token in client-side code: use a short-lived session key instead.</mark></p>
-            <p>Revoked tokens stop working within a minute.</p>
-          </div>
-        </div>
-      </div>
-    </article>
-
     <article class="feature">
       <div class="text">
         <h3>A Read later list that knows the site you're on</h3>
@@ -394,19 +430,6 @@ footer a { color: var(--ink-soft); }
       <li><strong>Load it</strong>Click <em>Load unpacked</em> and pick the unzipped folder. Pin the icon to the toolbar.</li>
       <li><strong>Track a site</strong>Open a docs page, click the icon, choose <em>Track this site</em>, and start reading.</li>
     </ol>
-  </div>
-</section>
-
-<section class="block">
-  <div class="wrap">
-    <div class="head">
-      <h2>Coming next</h2>
-      <p>Turning what you read into what you know.</p>
-    </div>
-    <div class="next">
-      <div class="mini"><span class="tag">Planned</span><h3>Notes on highlights</h3><p>Write a note in Markdown on any highlight, right from the side panel.</p></div>
-      <div class="mini"><span class="tag">Planned</span><h3>Obsidian integration</h3><p>Link highlights to notes in your Obsidian vault, choose a folder per site, and ask your AI assistant to save a summary straight into it.</p></div>
-    </div>
   </div>
 </section>
 
