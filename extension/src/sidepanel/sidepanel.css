@@ -56,4 +56,5 @@ button { font: inherit; cursor: pointer; }
 .pages a { color: var(--fg); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; padding: 4px 0; }
 .pages a:hover { text-decoration: underline; }
 .pages time { color: var(--muted); font-size: 11px; flex: none; }
-.bottom { display: flex; justify-content: space-between; padding: 10px 12px; border-top: 1px solid var(--line); font-size: 12px; }
+.bottom { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); font-size: 12px; }
+.bottom .setting { flex-basis: 100%; }

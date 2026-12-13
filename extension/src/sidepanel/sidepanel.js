@@ -1,6 +1,7 @@
 import { originOf, normalizeUrl, originPattern } from '../lib/url.js';
 import {
   addSite, removeSite, isTracked, getPage, getIndex, savePage, setPageStatus, forgetPage, exportAll, hashBlocks,
+  getSettings, setSettings,
 } from '../lib/store.js';
 import { extractFromTab } from '../lib/extract.js';
 import { diffBlocks, buildView, collapse } from '../lib/diff.js';
@@ -214,6 +215,9 @@ $('export').addEventListener('click', async () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 });
+
+$('mark-links').addEventListener('change', (e) => setSettings({ markLinks: e.target.checked }));
+getSettings().then((s) => { $('mark-links').checked = s.markLinks; });
 
 $('only-changes').addEventListener('change', () => state.rec && state.content && renderDiff());
 

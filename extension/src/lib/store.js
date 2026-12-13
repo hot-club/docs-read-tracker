@@ -2,6 +2,7 @@
 //   sites            -> { [origin]: { addedAt } }
 //   index:<origin>   -> { [pageKey]: { title, readAt, status } }   (small, for lists)
 //   page:<pageKey>   -> full snapshot { url, title, blocks, hash, readAt, firstReadAt, readCount, status, checkedAt }
+//   settings         -> { markLinks }
 import { originPattern } from './url.js';
 
 const pageKey = (url) => `page:${url}`;
@@ -93,4 +94,18 @@ export async function hashBlocks(blocks) {
   const data = new TextEncoder().encode(blocks.map((b) => `${b.t}\u0001${b.x}`).join('\u0002'));
   const digest = await crypto.subtle.digest('SHA-256', data);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// settings -> { markLinks: boolean }
+const DEFAULT_SETTINGS = { markLinks: true };
+
+export async function getSettings() {
+  const { settings = {} } = await chrome.storage.local.get('settings');
+  return { ...DEFAULT_SETTINGS, ...settings };
+}
+
+export async function setSettings(patch) {
+  const settings = { ...(await getSettings()), ...patch };
+  await chrome.storage.local.set({ settings });
+  return settings;
 }

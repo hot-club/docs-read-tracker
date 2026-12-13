@@ -118,4 +118,61 @@ test('mark as read, detect changes and show the diff', async () => {
   await panel.getByRole('button', { name: 'Forget this page' }).click();
   await expect(panel.locator('#status-text')).toHaveText('Not read yet');
   await expect(panel.locator('#site-section')).toBeHidden();
+  await docs.close();
+  await panel.close();
+});
+
+test('marks read and changed pages in the site sidebar', async () => {
+  await sw.evaluate((origin) => chrome.storage.local.set({ sites: { [origin]: { addedAt: Date.now() } } }), server.origin);
+  server.state.version = 1;
+  const status = (page, sel) => page.locator(sel).getAttribute('data-drt-status');
+
+  // Read the start page.
+  const start = `${server.origin}/docs/start/`;
+  const docs = await context.newPage();
+  await docs.goto(start);
+  const tabId = await tabIdFor(start);
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${extId}/src/sidepanel/sidepanel.html?tabId=${tabId}`);
+  await panel.getByRole('button', { name: 'Mark as read' }).click();
+  await expect(panel.locator('#status-text')).toHaveText('Read · no changes');
+
+  // The open page updates right away; unread pages and in-page anchors are not marked.
+  await expect.poll(() => status(docs, '#side-start')).toBe('read');
+  expect(await status(docs, '#side-api')).toBeNull();
+  expect(await status(docs, '#toc-install')).toBeNull();
+  const after = await docs.locator('#side-start').evaluate((a) => getComputedStyle(a, '::after').content);
+  expect(after).toBe('"✓"');
+
+  // Another page of the site shows the mark, also on links the site renders later.
+  await docs.goto(`${server.origin}/docs/api/`);
+  await expect.poll(() => status(docs, '#side-start')).toBe('read');
+  await docs.evaluate(() => {
+    const a = Object.assign(document.createElement('a'), { id: 'late', href: '/docs/start' });
+    document.querySelector('aside ul').append(a);
+  });
+  await expect.poll(() => status(docs, '#late')).toBe('read');
+
+  // The start page changes: the sidebar shows it as changed.
+  server.state.version = 2;
+  await docs.goto(start);
+  await expect.poll(() => badge(tabId)).toBe('!');
+  await docs.goto(`${server.origin}/docs/api/`);
+  await expect.poll(() => status(docs, '#side-start')).toBe('changed');
+
+  // The setting turns the marks off and on again.
+  await panel.reload();
+  await panel.getByLabel("Mark read pages in the site's menu").uncheck();
+  await expect.poll(() => status(docs, '#side-start')).toBeNull();
+  await panel.getByLabel("Mark read pages in the site's menu").check();
+  await expect.poll(() => status(docs, '#side-start')).toBe('changed');
+
+  if (process.env.SCREENSHOT) {
+    await docs.goto(start);
+    await expect.poll(() => status(docs, '#side-start')).toBe('changed');
+    await docs.setViewportSize({ width: 640, height: 260 });
+    await docs.screenshot({ path: path.join(root, 'docs/sidebar-marks.png') });
+  }
+  await docs.close();
+  await panel.close();
 });

@@ -5,9 +5,14 @@ export function startDocsServer() {
   const state = { version: 1 };
   const page = (v) => `<!doctype html><html><head><title>Getting started · Example Docs</title></head><body>
 <header><nav><a href="/">Home</a> <a href="/docs/api/">API</a></nav></header>
+<aside class="sidebar"><ul>
+  <li><a id="side-start" href="/docs/start/">Getting started</a></li>
+  <li><a id="side-api" href="/docs/api/">API reference</a></li>
+</ul></aside>
 <main><article>
   <h1>Getting started</h1>
   <p>This guide explains how to install the Example SDK and make your first request.</p>
+  <p><a id="toc-install" href="#install">Jump to install</a></p>
   <h2>Install</h2>
   <p>${v === 1 ? 'Install the package with npm install example-sdk' : 'Install the package with pnpm add example-sdk'}</p>
   <pre><code>import { Client } from 'example-sdk';</code></pre>

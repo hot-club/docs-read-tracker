@@ -13,6 +13,10 @@ A Chrome extension (Manifest V3) that keeps track of which documentation pages y
   - `!` (orange): changed since your last read.
   - No badge: not read yet, or the site is not tracked.
 - **Diff view.** The side panel lists new, removed and modified blocks. Modified blocks show word-level changes. Unchanged content is collapsed and you can expand it.
+- **Marks in the site's menu.** In the site's own sidebar and navigation menus, links to pages you have read get a green `✓`, and links to pages that changed since you read them get an orange `●`. Marks update as soon as you mark a page as read, and also on links the site renders later (collapsed sections, single-page docs apps). You can turn this off in the side panel.
+
+  ![Site sidebar with a changed page marked](docs/sidebar-marks.png)
+
 - **Reading list per site.** Lists every page you have read on the current site, with its status and the date you last read it.
 - **Export.** Downloads all your data as JSON.
 
@@ -34,6 +38,7 @@ Requires Chrome 116 or later.
 2. Click **Track this site** and accept Chrome's permission prompt.
 3. When you finish reading a page, click **Mark as read**.
 4. When you come back later, check the badge. If it shows `!`, open the side panel to see what changed, then click **Mark changes as read** to save the new version as your snapshot.
+5. Use the site's sidebar as a map: `✓` means read, `●` means changed since you read it. To hide these marks, clear **Mark read pages in the site's menu** at the bottom of the side panel.
 
 To stop tracking a site, click **Stop tracking this site** at the bottom of the side panel. This revokes the permission for that site. Your saved pages for the site are kept.
 
@@ -43,7 +48,7 @@ To stop tracking a site, click **Stop tracking this site** at the bottom of the 
 | --- | --- |
 | `storage`, `unlimitedStorage` | Save page snapshots locally. Snapshots of many doc pages can exceed the default 10 MB quota. |
 | `sidePanel` | Show the status and diff in the side panel. |
-| `scripting` | Extract the text of the current page on tracked sites. |
+| `scripting` | Extract the text of the current page on tracked sites, and add the read/changed marks to links in the site's menus. |
 | `tabs` | Read the current tab's URL and title, to know which page you are on and whether its site is tracked. |
 | Optional host permissions (`http://*/*`, `https://*/*`) | Requested at runtime, one site at a time, only when you click **Track this site**. |
 
@@ -61,9 +66,9 @@ npm run zip       # builds dist/docs-read-tracker-<version>.zip for the Chrome W
 npm run icons     # regenerates the PNG icons (Python 3, no dependencies)
 ```
 
-The end-to-end tests run a local docs site, mark a page as read, change the site's content, and check the badge, the diff and the reading list. Permission prompts cannot be clicked in automation, so the test copy of the extension pre-grants `http://127.0.0.1/*`.
+The end-to-end tests run a local docs site, mark a page as read, change the site's content, and check the badge, the diff, the reading list and the marks in the site's sidebar. Permission prompts cannot be clicked in automation, so the test copy of the extension pre-grants `http://127.0.0.1/*`.
 
-Regenerate the README screenshot with `SCREENSHOT=1 npx playwright test`.
+Regenerate the README screenshots with `SCREENSHOT=1 npx playwright test`.
 
 ### Project structure
 
@@ -76,6 +81,7 @@ extension/
   src/lib/store.js           chrome.storage.local persistence and hashing
   src/lib/url.js             URL normalization
   src/lib/badge.js           toolbar badge
+  src/lib/marks.js           read/changed marks on links in the site's menus (injected with chrome.scripting)
   src/sidepanel/             side panel UI
 tests/unit/                  node:test unit tests
 tests/e2e/                   Playwright end-to-end tests
@@ -86,6 +92,8 @@ scripts/                     icon generator and ZIP build (Python 3)
 
 - Content is compared as text. Changes that only affect images, styles or attributes are not detected.
 - Change detection runs when you visit a page. The extension does not poll sites in the background.
+- Menu marks apply to links inside `nav`, `aside`, `[role=navigation]` and elements whose class or id contains `sidebar` or `sidenav`. Menus built with other markup are not marked.
+- Menu marks reflect the status from your last visit to each page. A page that changed but that you have not visited since is still shown as `✓`.
 - Pages that load their content long after the page itself has loaded may need the side panel to be reopened.
 
 ## License
