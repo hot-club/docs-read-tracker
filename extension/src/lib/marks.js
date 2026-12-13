@@ -5,9 +5,10 @@
  * self-contained (no imports, no closures over module scope).
  *
  * @param {Record<string, 'read'|'changed'|'partial'|'dismissed'>} statuses  normalized page URL -> status.
- *        An empty object removes every mark.
+ * @param {Record<string, true>} later  normalized page URL -> flagged "read later".
+ *        Empty objects remove every mark.
  */
-export function applyMarks(statuses) {
+export function applyMarks(statuses, later = {}) {
   const ATTR = 'data-drt-status';
   const NAV = 'nav, aside, [role="navigation"], [class*="sidebar" i], [id*="sidebar" i], [class*="sidenav" i]';
 
@@ -25,12 +26,13 @@ export function applyMarks(statuses) {
 
   const state = (globalThis.__drtMarks ??= { statuses: {}, observer: null, timer: 0 });
   state.statuses = statuses || {};
+  state.later = later || {};
 
   // The mark is a real element, not a ::after pseudo-element: docs themes often draw
   // the active item's indicator with ::before/::after, which would override ours.
-  const STYLE_ID = 'drt-style-v2';
+  const STYLE_ID = 'drt-style-v3';
   if (!document.getElementById(STYLE_ID)) {
-    document.getElementById('drt-style')?.remove();
+    document.querySelectorAll('style[id^="drt-style"]').forEach((n) => n.remove());
     const style = document.createElement('style');
     style.id = STYLE_ID;
     style.textContent = `
@@ -50,12 +52,16 @@ export function applyMarks(statuses) {
       .drt-mark[data-s="changed"] { color: #d4700b !important; }
       .drt-mark[data-s="partial"] { color: #1f5fd6 !important; }
       .drt-mark[data-s="dismissed"] { color: #8c959f !important; }
+      .drt-mark[data-s="later"] { color: #8250df !important; }
       a[${ATTR}="dismissed"] { opacity: .65; }`;
     (document.head || document.documentElement).append(style);
   }
 
-  const GLYPH = { read: '✓', changed: '●', partial: '◐', dismissed: '✗' };
-  const LABEL = { read: 'read', changed: 'changed since read', partial: 'partly read', dismissed: 'dismissed' };
+  const GLYPH = { read: '✓', changed: '●', partial: '◐', dismissed: '✗', later: '⚑' };
+  const LABEL = {
+    read: 'read', changed: 'changed since read', partial: 'partly read', dismissed: 'dismissed', later: 'read later',
+  };
+  const LATER_ATTR = 'data-drt-later';
   const here = normalize(location.href);
 
   // The link's target page, or null for in-page anchors (on-this-page TOC).
@@ -68,24 +74,37 @@ export function applyMarks(statuses) {
     return normalize(a.href);
   };
 
-  const setMark = (a, status) => {
-    let m = a.querySelector(':scope > .drt-mark');
-    if (!status) {
-      a.removeAttribute(ATTR);
+  // One span per kind ("status" and "later"), appended at the end of the link in that order.
+  const span = (a, kind, value) => {
+    let m = a.querySelector(`:scope > .drt-mark[data-k="${kind}"]`);
+    if (!value) {
       m?.remove();
       return;
     }
-    if (a.getAttribute(ATTR) !== status) a.setAttribute(ATTR, status);
     if (!m) {
       m = document.createElement('span');
       m.className = 'drt-mark';
-      a.append(m);
+      m.dataset.k = kind;
+      const later = kind === 'status' && a.querySelector(':scope > .drt-mark[data-k="later"]');
+      if (later) later.before(m);
+      else a.append(m);
     }
-    if (m.dataset.s !== status) {
-      m.dataset.s = status;
-      m.textContent = GLYPH[status];
-      m.title = `Docs Read Tracker: ${LABEL[status]}`;
+    if (m.dataset.s !== value) {
+      m.dataset.s = value;
+      m.textContent = GLYPH[value];
+      m.title = `Docs Read Tracker: ${LABEL[value]}`;
     }
+  };
+
+  const setMark = (a, status, later) => {
+    if (status) {
+      if (a.getAttribute(ATTR) !== status) a.setAttribute(ATTR, status);
+    } else if (a.hasAttribute(ATTR)) a.removeAttribute(ATTR);
+    if (later) {
+      if (!a.hasAttribute(LATER_ATTR)) a.setAttribute(LATER_ATTR, '');
+    } else if (a.hasAttribute(LATER_ATTR)) a.removeAttribute(LATER_ATTR);
+    span(a, 'status', status);
+    span(a, 'later', later ? 'later' : null);
   };
 
   const markAll = () => {
@@ -95,12 +114,12 @@ export function applyMarks(statuses) {
         if (seen.has(a)) continue;
         seen.add(a);
         const t = target(a);
-        setMark(a, t ? state.statuses[t] : null);
+        setMark(a, t ? state.statuses[t] : null, t ? state.later[t] : false);
       }
     }
     // Links that left the navigation, or whose status was cleared.
     for (const a of document.querySelectorAll(`a[${ATTR}], a:has(> .drt-mark)`)) {
-      if (!seen.has(a)) setMark(a, null);
+      if (!seen.has(a)) setMark(a, null, false);
     }
   };
   markAll();
@@ -117,10 +136,10 @@ export function applyMarks(statuses) {
     state.observer.observe(document.documentElement, { childList: true, subtree: true });
   }
   state.apply = markAll;
-  return document.querySelectorAll(`a[${ATTR}]`).length;
+  return document.querySelectorAll('a:has(> .drt-mark)').length;
 }
 
 /** Inject/refresh the marks in a tab. */
-export async function markTab(tabId, statuses) {
-  await chrome.scripting.executeScript({ target: { tabId }, func: applyMarks, args: [statuses] });
+export async function markTab(tabId, statuses, later = {}) {
+  await chrome.scripting.executeScript({ target: { tabId }, func: applyMarks, args: [statuses, later] });
 }

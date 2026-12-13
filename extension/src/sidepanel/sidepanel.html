@@ -19,6 +19,15 @@
       <p class="status-line"><span class="dot" id="status-dot"></span><strong id="status-text">Loading…</strong></p>
       <p class="muted" id="status-detail"></p>
       <div class="actions" id="actions"></div>
+      <button type="button" class="later-toggle" id="later-toggle" aria-pressed="false" hidden>
+        <span aria-hidden="true">⚑</span> <span id="later-toggle-text">Read later</span>
+      </button>
+    </section>
+
+    <section id="later-section" hidden>
+      <h2 id="later-heading">Read later on this site</h2>
+      <p class="muted small">Pages you flagged to come back to. Flag links in the site's menu with a right-click. Add a note on what you need before you can apply it.</p>
+      <ul class="later" id="later"></ul>
     </section>
 
     <section id="diff-section" hidden>
@@ -57,7 +66,7 @@
   </main>
 
   <footer class="bottom">
-    <label class="toggle setting"><input type="checkbox" id="mark-links" checked> Mark read pages in the site's menu</label>
+    <label class="toggle setting"><input type="checkbox" id="mark-links" checked> Show marks in the site's menu</label>
     <button type="button" class="link" id="export">Export data</button>
     <button type="button" class="link" id="untrack" hidden>Stop tracking this site</button>
   </footer>

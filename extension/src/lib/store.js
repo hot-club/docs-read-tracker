@@ -6,6 +6,7 @@
 //   settings         -> { markLinks }
 //   hl:<origin>      -> highlights per page (see below)
 //   sec:<pageKey>    -> sections of a page marked as read (see below)
+//   later:<origin>   -> pages flagged "read later" (see below)
 import { originPattern } from './url.js';
 
 const pageKey = (url) => `page:${url}`;
@@ -82,6 +83,7 @@ export async function dismissPage(url, title) {
   const rec = { ...prev, url, title: title || prev?.title, status: 'dismissed', dismissedAt: now, readAt: prev?.readAt ?? now };
   await chrome.storage.local.set({ [pageKey(url)]: rec });
   await updateIndex(url, { ...rec, readAt: now });
+  await setReadLater(url, false);
   return rec;
 }
 
@@ -215,4 +217,39 @@ export async function syncPartial(url, { title, total, marks } = {}) {
     idx[url] = next;
   }
   await chrome.storage.local.set({ [indexKey(origin)]: idx });
+}
+
+// later:<origin> -> { [pageKey]: { title, addedAt, note } }
+// Pages to come back to and work through: independent of the read status, so a page
+// can be read (or partly read) and still flagged until the user clears it.
+const laterKey = (origin) => `later:${origin}`;
+
+export async function getReadLater(origin) {
+  const k = laterKey(origin);
+  const r = await chrome.storage.local.get(k);
+  return r[k] ?? {};
+}
+
+/** Flag (on = true) or unflag a page as "read later". patch: { title?, note? } */
+export async function setReadLater(url, on, patch = {}) {
+  const origin = new URL(url).origin;
+  const all = await getReadLater(origin);
+  if (!on && !all[url]) return;
+  if (on) {
+    const prev = all[url];
+    all[url] = {
+      title: patch.title || prev?.title || url,
+      addedAt: prev?.addedAt ?? Date.now(),
+      note: patch.note ?? prev?.note ?? '',
+    };
+  } else {
+    delete all[url];
+  }
+  await chrome.storage.local.set({ [laterKey(origin)]: all });
+}
+
+export async function toggleReadLater(url, title) {
+  const on = !(await getReadLater(new URL(url).origin))[url];
+  await setReadLater(url, on, { title });
+  return on;
 }

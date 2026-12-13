@@ -17,6 +17,7 @@
   --warn: light-dark(#b3460c, #ffb68a);
   --add-bg: light-dark(#c4eed0, #0f5223);
   --del-bg: light-dark(#ffdad6, #5c1712);
+  --later: light-dark(#8250df, #c297ff);
   --radius: 12px;
   accent-color: var(--accent);
 }
@@ -93,6 +94,32 @@ button { font: inherit; cursor: pointer; }
 .secs li.read label span { color: var(--muted); }
 .secs .tag { font-size: 11px; font-weight: 500; color: var(--warn); flex: none; }
 .secs .link { font-size: 12px; flex: none; }
+
+/* Read later */
+.later-toggle {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; min-height: 28px; padding: 0 12px;
+  border-radius: 100px; border: 1px solid var(--line); background: transparent; color: var(--fg); font-size: 12px;
+}
+.later-toggle:hover { background: var(--hover); }
+.later-toggle [aria-hidden] { color: var(--later); }
+.later-toggle[aria-pressed="true"] { background: color-mix(in srgb, var(--later) 14%, transparent); border-color: var(--later); }
+#later-heading::before { content: "⚑ "; color: var(--later); }
+.later { list-style: none; margin: 8px -8px 0; padding: 0; display: grid; gap: 2px; }
+.later li { padding: 4px 8px 8px; border-radius: 8px; }
+.later li:hover { background: var(--hover); }
+.later li.current { background: color-mix(in srgb, var(--later) 12%, transparent); }
+.later .row { display: flex; gap: 10px; align-items: center; min-height: 32px; }
+.later a { color: var(--fg); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+.later li.current a { font-weight: 500; }
+.later time { color: var(--muted); font-size: 11px; flex: none; }
+.later .link { font-size: 12px; flex: none; }
+.later .note {
+  width: calc(100% - 20px); margin-inline-start: 20px; font: inherit; font-size: 12px; color: var(--fg);
+  background: transparent; border: 0; border-bottom: 1px solid transparent; padding: 2px 0;
+}
+.later .note::placeholder { color: var(--muted); opacity: .8; }
+.later .note:hover, .later .note:focus { border-bottom-color: var(--line); outline: none; }
+.later .note:focus-visible { border-bottom-color: var(--accent); }
 
 /* Highlights */
 .hls { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }

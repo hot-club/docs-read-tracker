@@ -1,6 +1,7 @@
 import { originOf, normalizeUrl, originPattern } from './lib/url.js';
 import {
   isTracked, getSites, getPage, getIndex, getSettings, getHighlights, getSectionMarks, setPageStatus, hashBlocks, syncPartial,
+  getReadLater, toggleReadLater,
 } from './lib/store.js';
 import { extractFromTab } from './lib/extract.js';
 import { setBadge } from './lib/badge.js';
@@ -9,6 +10,7 @@ import { applyHighlights, highlightSelection } from './lib/highlights.js';
 import { splitSections, sectionStatuses, markSectionsInTab } from './lib/sections.js';
 
 const MENU_ID = 'highlight-selection';
+const LATER_MENU_ID = 'read-later-link';
 
 // Clicking the toolbar icon opens the side panel.
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
@@ -27,6 +29,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if ('settings' in changes) refreshTabs(null, markSiteLinks);
   for (const k of Object.keys(changes)) {
     if (k.startsWith('index:')) refreshTabs(k.slice(6), markSiteLinks);
+    if (k.startsWith('later:')) refreshTabs(k.slice(6), markSiteLinks);
     if (k.startsWith('hl:')) refreshTabs(k.slice(3), paintHighlights);
     if (k.startsWith('sec:')) refreshTabs(originOf(k.slice(4)), (tabId, url) => (normalizeUrl(url) === k.slice(4) ? paintSections(tabId, url) : Promise.resolve()));
   }
@@ -36,7 +39,29 @@ chrome.storage.onChanged.addListener((changes, area) => {
 chrome.runtime.onInstalled.addListener(() => syncMenu());
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === MENU_ID && tab) highlightSelection(tab).catch((e) => console.warn('highlight', e));
+  if (info.menuItemId === LATER_MENU_ID && tab) toggleLaterFromLink(tab, info.linkUrl).catch((e) => console.warn('read later', e));
 });
+
+/** Right-click on a link of a tracked site: flag (or unflag) the linked page as "read later". */
+// Exposed for the end-to-end tests: right-click menus cannot be clicked in automation.
+globalThis.__drtTest = { toggleLaterFromLink: (tab, linkUrl) => toggleLaterFromLink(tab, linkUrl) };
+
+async function toggleLaterFromLink(tab, linkUrl) {
+  const url = normalizeUrl(linkUrl);
+  if (!url || !(await isTracked(originOf(url)))) return;
+  // The link's own text is the best title we have for a page that may never have been opened.
+  const [{ result: title } = {}] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    // Several links can point to the same page (top bar "API", sidebar "API reference"): keep the most descriptive text.
+    func: (href) => [...document.querySelectorAll('a[href]')]
+      .filter((x) => x.href === href)
+      .map((a) => [...a.childNodes].filter((n) => !n.classList?.contains('drt-mark')).map((n) => n.textContent).join('')
+        .replace(/\s+/g, ' ').trim())
+      .reduce((best, t) => (t.length > best.length ? t : best), ''),
+    args: [linkUrl],
+  }).catch(() => []);
+  await toggleReadLater(url, title || '');
+}
 chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'highlight-selection' && tab) highlightSelection(tab).catch((e) => console.warn('highlight', e));
 });
@@ -50,6 +75,10 @@ function syncMenu() {
     if (!patterns.length) return;
     await chrome.contextMenus.create({
       id: MENU_ID, title: 'Highlight selection', contexts: ['selection'], documentUrlPatterns: patterns,
+    });
+    await chrome.contextMenus.create({
+      id: LATER_MENU_ID, title: 'Read later: flag / unflag this page', contexts: ['link'],
+      documentUrlPatterns: patterns, targetUrlPatterns: patterns,
     });
   }).catch((e) => console.warn('syncMenu', e));
   return menuSync;
@@ -90,10 +119,14 @@ async function checkTab(tabId, url) {
 async function markSiteLinks(tabId, url) {
   const { markLinks } = await getSettings();
   const statuses = {};
+  const later = {};
   if (markLinks) {
-    for (const [u, v] of Object.entries(await getIndex(originOf(url)))) statuses[u] = v.status;
+    const origin = originOf(url);
+    const [idx, lat] = await Promise.all([getIndex(origin), getReadLater(origin)]);
+    for (const [u, v] of Object.entries(idx)) statuses[u] = v.status;
+    for (const u of Object.keys(lat)) later[u] = true;
   }
-  await markTab(tabId, statuses);
+  await markTab(tabId, statuses, later);
 }
 
 /** Paint the saved highlights of the page open in a tab. */

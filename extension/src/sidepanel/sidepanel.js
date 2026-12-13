@@ -2,6 +2,7 @@ import { originOf, normalizeUrl, originPattern } from '../lib/url.js';
 import {
   addSite, removeSite, dismissPage, undismissPage, isTracked, getPage, getIndex, savePage, setPageStatus, forgetPage, exportAll, hashBlocks,
   getSettings, setSettings, getHighlights, removeHighlight, getSectionMarks, setSectionMark,
+  getReadLater, setReadLater, toggleReadLater,
 } from '../lib/store.js';
 import { extractFromTab } from '../lib/extract.js';
 import { diffBlocks, buildView, collapse } from '../lib/diff.js';
@@ -59,6 +60,8 @@ async function refresh() {
   $('site-section').hidden = true;
   $('hl-section').hidden = true;
   $('sec-section').hidden = true;
+  $('later-section').hidden = true;
+  $('later-toggle').hidden = true;
   $('untrack').hidden = true;
   $('site').textContent = state.origin ?? '';
   $('page-title').textContent = tab?.title || 'Docs Read Tracker';
@@ -79,6 +82,7 @@ async function refresh() {
   $('untrack').hidden = false;
   setStatus('', 'Reading the page…');
   renderHighlights();
+  renderLater();
   try {
     state.content = await extractFromTab(tab.id);
   } catch (e) {
@@ -249,6 +253,49 @@ const currentMarks = (sections, statuses) => sections
   .map((s, i) => ({ title: s.title, occurrence: s.occurrence, status: statuses[i] }))
   .filter((s) => s.status !== 'unread' && s.occurrence);
 
+// --- read later --------------------------------------------------------------
+
+/** The current page's toggle, and the site's read-later list (shown first on every visit). */
+async function renderLater() {
+  const my = seq;
+  const { origin, key } = state;
+  const [all, idx] = await Promise.all([getReadLater(origin), getIndex(origin)]);
+  if (my !== seq) return;
+
+  const on = Boolean(all[key]);
+  const toggle = $('later-toggle');
+  toggle.setAttribute('aria-pressed', String(on));
+  $('later-toggle-text').textContent = on ? 'In Read later · remove' : 'Read later';
+  toggle.hidden = false;
+
+  // Oldest first: the longest-pending items stay on top.
+  const entries = Object.entries(all).sort((a, b) => a[1].addedAt - b[1].addedAt);
+  $('later-heading').textContent = `Read later on this site (${entries.length})`;
+  $('later').replaceChildren(...entries.map(([url, v]) => {
+    const status = idx[url]?.status ?? '';
+    const link = el('a', { href: url, title: url }, v.title || new URL(url).pathname);
+    link.addEventListener('click', (e) => {
+      e.preventDefault();
+      chrome.tabs.update(state.tab.id, { url });
+    });
+    const note = el('input', {
+      type: 'text', class: 'note', placeholder: 'Note: what you need first (optional)', 'aria-label': `Note for ${v.title || url}`,
+    });
+    note.value = v.note || '';
+    note.addEventListener('change', () => setReadLater(url, true, { note: note.value.trim() }));
+    return el('li', { class: url === key ? 'current' : '' },
+      el('div', { class: 'row' },
+        el('span', { class: `dot ${status}`, title: status ? `Status: ${status}` : 'Not read yet' }),
+        link,
+        el('time', { datetime: new Date(v.addedAt).toISOString(), title: 'Flagged on' }, shortFmt.format(v.addedAt)),
+        el('button', { type: 'button', class: 'link', onclick: () => setReadLater(url, false), 'aria-label': `Remove ${v.title || url} from Read later` }, 'Remove')),
+      note);
+  }));
+  $('later-section').hidden = entries.length === 0;
+}
+
+$('later-toggle').addEventListener('click', () => toggleReadLater(state.key, state.content?.title || state.tab.title));
+
 // --- highlights --------------------------------------------------------------
 
 async function renderHighlights() {
@@ -321,6 +368,11 @@ $('hl-add').addEventListener('click', async () => {
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && state.origin && `hl:${state.origin}` in changes) renderHighlights();
   if (area === 'local' && state.origin && `index:${state.origin}` in changes && state.content) renderSiteList();
+  if (area === 'local' && state.origin && (`later:${state.origin}` in changes || `index:${state.origin}` in changes)
+    && !$('untrack').hidden) {
+    // Don't rebuild the list under the cursor while a note is being typed.
+    if (!document.activeElement?.classList.contains('note')) renderLater();
+  }
   if (area === 'local' && state.key && `sec:${state.key}` in changes && state.content
     && state.rec?.status !== 'dismissed') renderSections();
 });

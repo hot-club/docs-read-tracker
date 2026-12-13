@@ -17,6 +17,10 @@ A Chrome extension (Manifest V3) that keeps track of which documentation pages y
 - **Diff view.** The side panel lists new, removed and modified blocks. Modified blocks show word-level changes. Unchanged content is collapsed and you can expand it.
 - **Dismiss pages.** Looked at a page and it is not for you? Click **Dismiss (not interested)**. The badge shows a grey `✗`, content changes on that page are no longer reported, and you can undo it.
 - **Read single sections.** The side panel lists the page's sections (each heading and the content up to the next one) with a checkbox. Ticked sections get a `✓ read` label next to their heading in the page. If a ticked section's content changes later, it is flagged as changed in the panel and in the page, without affecting the rest.
+- **Read later.** Flag pages you want to come back to and work through, for example ones you need to set something up for before you can apply them. Flag the open page with **Read later** in the side panel, or any page from its link in the site's menu with a right-click (**Read later: flag / unflag this page**), without opening it. Flagged pages get a purple `⚑` in the site's menu, next to their read status, and the side panel lists them first on every visit to the site, oldest first, each with an optional note on what you need first. The flag is independent of the read status: a page stays flagged after you read it until you click **Remove**. Dismissing a page removes its flag.
+
+  ![Side panel with the read-later list](docs/sidepanel-later.png)
+
 - **Partly read pages.** As soon as you tick one section of a page you have not marked as read, the page becomes *partly read*: a blue `◐` on the badge, in the site's menu and in the side panel's list of pages (with how many sections you have read, such as `2/5`). Marking the whole page as read replaces it; unticking every section clears it.
 
   ![Side panel of a partly read page, light and dark](docs/sidepanel-partial.png) ![](docs/sidepanel-partial-dark.png)
@@ -55,7 +59,8 @@ Requires Chrome 116 or later.
 5. Not interested in a page? Click **Dismiss (not interested)**.
 6. On long pages, tick the sections you have read as you go. The page shows as partly read (`◐`) until you mark it as read.
 7. Highlight anything you want to remember: select it and press `Alt+Shift+H` (or use the side panel or the right-click menu).
-8. Use the site's sidebar as a map: `✓` means read, `●` means changed since you read it, `◐` means partly read, `✗` means dismissed. To hide these marks, clear **Mark read pages in the site's menu** at the bottom of the side panel.
+8. Use the site's sidebar as a map: `✓` means read, `●` means changed since you read it, `◐` means partly read, `✗` means dismissed, `⚑` means flagged to read later. To hide these marks, clear **Show marks in the site's menu** at the bottom of the side panel.
+9. Flag pages to come back to with **Read later**, or right-click their link in the site's menu. The side panel lists them first whenever you visit the site.
 
 To stop tracking a site, click **Stop tracking this site** at the bottom of the side panel. This revokes the permission for that site. Your saved pages for the site are kept.
 

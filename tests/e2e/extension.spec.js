@@ -164,9 +164,9 @@ test('marks read and changed pages in the site sidebar', async () => {
 
   // The setting turns the marks off and on again.
   await panel.reload();
-  await panel.getByLabel("Mark read pages in the site's menu").uncheck();
+  await panel.getByLabel("Show marks in the site's menu").uncheck();
   await expect.poll(() => status(docs, '#side-start')).toBeNull();
-  await panel.getByLabel("Mark read pages in the site's menu").check();
+  await panel.getByLabel("Show marks in the site's menu").check();
   await expect.poll(() => status(docs, '#side-start')).toBe('changed');
 
   if (process.env.SCREENSHOT) {
@@ -437,6 +437,84 @@ test('a page with sections marked is partly read until it is marked as read', as
     await panel.screenshot({ path: path.join(root, 'docs/sidepanel-partial-dark.png') });
     await panel.emulateMedia({ colorScheme: 'light' });
   }
+
+  await docs.close();
+  await panel.close();
+});
+
+test('flag pages as read later from the panel or a menu link, with a note', async () => {
+  await sw.evaluate((origin) => chrome.storage.local.clear().then(() =>
+    chrome.storage.local.set({ sites: { [origin]: { addedAt: Date.now() } } })), server.origin);
+  server.state.version = 1;
+  const start = `${server.origin}/docs/start/`;
+  const docs = await context.newPage();
+  await docs.goto(start);
+  const tabId = await tabIdFor(start);
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${extId}/src/sidepanel/sidepanel.html?tabId=${tabId}`);
+  const later = (sel) => docs.locator(`${sel} > .drt-mark[data-k="later"]`);
+  const toggle = panel.locator('#later-toggle');
+  const rows = panel.locator('#later li');
+
+  // The current page, from the panel.
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(panel.locator('#later-section')).toBeHidden();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.locator('#later-heading')).toHaveText('Read later on this site (1)');
+  await expect(rows.first().locator('a')).toHaveText('Getting started · Example Docs');
+  await expect(later('#side-start')).toHaveText('⚑');
+  await expect(later('#side-current')).toHaveText('⚑');
+  await expect(later('#side-api')).toHaveCount(0);
+
+  // Another page, from its link in the site's menu (what the right-click item does), without opening it.
+  const linkUrl = `${server.origin}/docs/api/`;
+  await sw.evaluate(async ([id, u]) => globalThis.__drtTest.toggleLaterFromLink(await chrome.tabs.get(id), u), [tabId, linkUrl]);
+  await expect(panel.locator('#later-heading')).toHaveText('Read later on this site (2)');
+  await expect(rows.nth(1).locator('a')).toHaveText('API reference');
+  await expect(later('#side-api')).toHaveText('⚑');
+
+  // A note on why it is pending is kept.
+  await rows.nth(1).locator('.note').fill('Needs a staging API key first');
+  await rows.nth(1).locator('.note').press('Enter');
+  await panel.reload();
+  await expect(panel.locator('#later li').nth(1).locator('.note')).toHaveValue('Needs a staging API key first');
+
+  // Independent of the read status: partly read and read later at once, status mark first.
+  await panel.locator('#secs label', { hasText: 'Install' }).locator('input').check();
+  await expect.poll(() => docs.locator('#side-start > .drt-mark').allTextContents()).toEqual(['◐', '⚑']);
+  await expect(rows.first().locator('.dot')).toHaveClass(/partial/);
+
+  // The right-click item toggles: a second time removes it.
+  await sw.evaluate(async ([id, u]) => globalThis.__drtTest.toggleLaterFromLink(await chrome.tabs.get(id), u), [tabId, linkUrl]);
+  await expect(panel.locator('#later-heading')).toHaveText('Read later on this site (1)');
+  await expect(later('#side-api')).toHaveCount(0);
+
+  // Still flagged on the next visit to the site.
+  await docs.goto(linkUrl);
+  await expect(later('#side-start')).toHaveText('⚑');
+  await docs.goto(start);
+  await expect(later('#side-start')).toHaveText('⚑');
+
+  if (process.env.SCREENSHOT) {
+    await sw.evaluate(async ([id, u]) => globalThis.__drtTest.toggleLaterFromLink(await chrome.tabs.get(id), u), [tabId, linkUrl]);
+    await panel.reload();
+    await panel.locator('#later li').nth(1).locator('.note').fill('Needs a staging API key first');
+    await panel.locator('#later li').nth(1).locator('.note').press('Enter');
+    await expect(panel.locator('#status-text')).toHaveText('Partly read');
+    await panel.locator('#later li').nth(1).locator('.note').blur();
+    await panel.setViewportSize({ width: 380, height: 640 });
+    await panel.screenshot({ path: path.join(root, 'docs/sidepanel-later.png') });
+    await docs.setViewportSize({ width: 480, height: 300 });
+    await docs.locator('aside').screenshot({ path: path.join(root, 'docs/sidebar-later.png') });
+    await sw.evaluate(async ([id, u]) => globalThis.__drtTest.toggleLaterFromLink(await chrome.tabs.get(id), u), [tabId, linkUrl]);
+  }
+
+  // Dismissing a page takes it off the list.
+  await panel.reload();
+  await panel.getByRole('button', { name: 'Dismiss (not interested)' }).click();
+  await expect(panel.locator('#later-section')).toBeHidden();
+  await expect(later('#side-start')).toHaveCount(0);
 
   await docs.close();
   await panel.close();
