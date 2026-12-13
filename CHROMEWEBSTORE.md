@@ -68,7 +68,7 @@ Version 1.9.0: notes on highlights, and links from highlights to Obsidian notes.
 | Small promo tile | 440×280 | `store-assets/promo-small-440x280.png` | ✅ |
 | Marquee promo tile | 1400×560 | — | Optional, not made |
 
-The screenshots show the real extension running on a fictional docs site ("Nimbus Docs", `docs.nimbus.example`). Regenerate them with `node scripts/store-shots.mjs`.
+The screenshots show the real extension running on the Chrome extension docs (developer.chrome.com). In the "What changed" shot, one paragraph of the sidePanel page was removed from the saved copy, so the diff shows it as new. Regenerate them with `node scripts/store-shots.mjs` (needs network access).
 
 **Official URL:** none (or verify a domain you own in Search Console).
 **Homepage URL:** https://hot-club.github.io/docs-read-tracker/

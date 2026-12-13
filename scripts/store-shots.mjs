@@ -1,29 +1,28 @@
 // Chrome Web Store screenshots (1280x800) and small promo tile (440x280), taken from the real
-// extension running on a styled demo docs site. Run: node scripts/store-shots.mjs
+// extension running on the real Chrome extension docs (developer.chrome.com). Needs network access.
+// The "What changed" shot is staged: one paragraph is removed from the saved copy of the sidePanel
+// page, so the diff shows it as new. Run: node scripts/store-shots.mjs
 import { chromium } from '@playwright/test';
 import { cp, mkdtemp, readFile, writeFile, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startDemoDocs } from './demo-docs.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'store-assets');
 await mkdir(out, { recursive: true });
 
-const site = await startDemoDocs();
 const extDir = await mkdtemp(path.join(tmpdir(), 'drt-store-'));
 await cp(path.join(root, 'extension'), extDir, { recursive: true });
 const manifest = JSON.parse(await readFile(path.join(extDir, 'manifest.json'), 'utf8'));
-const HOST = 'docs.nimbus.example';
-manifest.host_permissions = [`http://${HOST}/*`]; // the permission prompt can't be clicked in automation
+const origin = 'https://developer.chrome.com';
+manifest.host_permissions = [`${origin}/*`]; // the permission prompt can't be clicked in automation
 await writeFile(path.join(extDir, 'manifest.json'), JSON.stringify(manifest));
 
 const browser = process.env.BROWSER_PATH ? { executablePath: process.env.BROWSER_PATH } : { channel: 'chromium' };
 const context = await chromium.launchPersistentContext('', {
   ...browser,
-  args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`,
-    `--host-resolver-rules=MAP ${HOST} 127.0.0.1:${new URL(site.origin).port}`],
+  args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`],
 });
 const sw = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
 const extId = new URL(sw.url()).host;
@@ -31,29 +30,38 @@ const extId = new URL(sw.url()).host;
 const H = 710; // 1280x800 minus the caption band
 const docs = await context.newPage();
 await docs.setViewportSize({ width: 860, height: H });
-const origin = `http://${HOST}`;
-const url = (slug) => `${origin}/docs/${slug}/`;
-await docs.goto(url('getting-started'));
+const url = (api) => `${origin}/docs/extensions/reference/api/${api}`;
+await docs.goto(url('storage'));
+await docs.getByRole('button', { name: 'OK, got it' }).click({ timeout: 5000 }).catch(() => {});
 const tabId = await sw.evaluate(async (u) => (await chrome.tabs.query({})).find((t) => t.url?.startsWith(u))?.id, origin);
 const panel = await context.newPage();
 await panel.setViewportSize({ width: 420, height: H });
 const openPanel = () => panel.goto(`chrome-extension://${extId}/src/sidepanel/sidepanel.html?tabId=${tabId}`);
-const visit = async (slug) => { await docs.goto(url(slug)); await openPanel(); await panel.waitForSelector('#status-text:not(:empty)'); };
+const visit = async (api) => {
+  await docs.goto(url(api));
+  await docs.waitForLoadState('networkidle').catch(() => {});
+  await openPanel();
+  await panel.waitForSelector('#status-text:not(:empty)');
+};
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const scrollToText = (start) => docs.evaluate((t) =>
+  [...document.querySelectorAll('article p')].find((p) => p.textContent.trim().startsWith(t))?.scrollIntoView({ block: 'center' }), start);
 
 // Track the site.
 await sw.evaluate((o) => chrome.storage.local.set({ sites: { [o]: { addedAt: Date.now() - 20 * 864e5 } } }), origin);
 
-// Read a few pages.
-for (const slug of ['getting-started', 'installation', 'authentication', 'tokens', 'errors']) {
-  await visit(slug);
+// Read a few API pages.
+const days = { sessions: 18, sidePanel: 18, storage: 12, tabs: 5, contextMenus: 2 };
+for (const api of Object.keys(days)) {
+  await visit(api);
   await panel.getByRole('button', { name: 'Mark as read' }).click();
   await panel.locator('#status-text', { hasText: 'Read' }).waitFor();
 }
-// Spread the read dates over the last weeks.
-await sw.evaluate(async () => {
+// Spread the read dates over the last weeks, and stage a change on sidePanel: the saved copy
+// misses one paragraph that the live page has.
+const CHANGED = 'When the user navigates to a site where the side panel is not enabled';
+await sw.evaluate(async ([days, changed]) => {
   const all = await chrome.storage.local.get(null);
-  const days = { 'getting-started': 18, installation: 18, authentication: 12, tokens: 5, errors: 2 };
   for (const [k, v] of Object.entries(all)) {
     if (!k.startsWith('index:')) continue;
     for (const [u, p] of Object.entries(v)) {
@@ -61,33 +69,42 @@ await sw.evaluate(async () => {
       if (!d) continue;
       p.readAt = Date.now() - d * 864e5;
       const rec = all[`page:${u}`];
-      if (rec) await chrome.storage.local.set({ [`page:${u}`]: { ...rec, readAt: p.readAt, firstReadAt: p.readAt } });
+      if (!rec) continue;
+      const upd = { ...rec, readAt: p.readAt, firstReadAt: p.readAt };
+      if (u.endsWith('/sidePanel')) {
+        upd.blocks = rec.blocks.filter((b) => !b.x.startsWith(changed));
+        upd.hash = 'older-copy';
+      }
+      await chrome.storage.local.set({ [`page:${u}`]: upd });
     }
     await chrome.storage.local.set({ [k]: v });
   }
-});
+}, [days, CHANGED]);
 
-// Highlights with a note and links on Access tokens.
-await visit('tokens');
-const select = (text, nth = 0) => docs.evaluate(([t, n]) => {
-  const p = [...document.querySelectorAll('article p')].filter((x) => x.textContent.includes(t))[n];
-  const node = p.firstChild;
+// Highlights with a note and links on storage.
+await visit('storage');
+const select = (text) => docs.evaluate((t) => {
+  const w = document.createTreeWalker(document.querySelector('article'), NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = w.nextNode()) && !node.data.includes(t));
+  if (!node) throw new Error('not found: ' + t);
   const i = node.data.indexOf(t);
   const r = new Range(); r.setStart(node, i); r.setEnd(node, i + t.length);
   getSelection().removeAllRanges(); getSelection().addRange(r);
-}, [text, nth]);
-await select('the SDK does not refresh them for you');
+}, text);
+const KEEP = 'Data is stored locally and cleared when the extension is removed.';
+await select('The storage is cleared if the extension is disabled, reloaded, updated, and when the browser restarts.');
 await panel.getByRole('button', { name: 'Highlight selection' }).click();
-await select('Never put a refresh token in local storage or in a URL');
+await select(KEEP);
 await panel.getByRole('button', { name: 'Highlight selection' }).click();
 await panel.locator('#hls .hl').nth(1).waitFor();
 const first = panel.locator('#hls .hl').first();
 await first.getByRole('button', { name: 'Add note' }).click();
-await first.locator('textarea').fill('Add a refresh job before going to production.\nRetry once on 401.');
+await first.locator('textarea').fill('Keep the pending note in session storage, not local.\nIt must not survive a browser restart.');
 await first.getByRole('button', { name: 'Done' }).click();
 await sw.evaluate((v) => chrome.storage.local.get('settings').then(({ settings }) =>
   chrome.storage.local.set({ settings: { ...settings, obsidianVault: v } })), 'ai-brain');
-for (const l of ['[[Auth/Token refresh]]', '[[Projects/api-client]]']) {
+for (const l of ['[[Chrome extensions/Storage areas]]', '[[Projects/docs-read-tracker]]']) {
   await first.getByRole('button', { name: 'Link Obsidian note' }).click();
   await first.locator('.link-input').fill(l);
   await first.locator('.link-input').press('Enter');
@@ -95,22 +112,23 @@ for (const l of ['[[Auth/Token refresh]]', '[[Projects/api-client]]']) {
 }
 
 // Read later, with notes.
-for (const [slug, note] of [['webhooks', 'Before the Slack integration'], ['client', 'Check retry options']]) {
-  await visit(slug);
+for (const [api, note] of [['search', 'For the quick search feature'], ['runtime', 'Check onInstalled for migrations']]) {
+  await visit(api);
   await panel.locator('#later-toggle').click();
   await panel.locator('#later li').first().waitFor();
-  const box = panel.locator('#later li', { hasText: slug === 'webhooks' ? 'Webhooks' : 'Client API' }).locator('.note');
+  const box = panel.locator('#later li', { hasText: api }).locator('.note');
   await box.fill(note); await box.press('Enter');
 }
 
-// Rate limits: partly read, by sections.
-await visit('rate-limits');
-for (const s of ['Limits per plan', 'Rate limit headers']) await panel.locator('#secs label', { hasText: s }).locator('input').check();
+// scripting: partly read, by sections.
+await visit('scripting');
+const secs = panel.locator('#secs label');
+await secs.first().waitFor();
+for (const i of [0, 1, 2]) await secs.nth(i).locator('input').check();
 await panel.locator('#status-text', { hasText: 'Partly read' }).waitFor();
 
-// Authentication changes after it was read.
-site.state.version = 2;
-await visit('authentication');
+// sidePanel shows as changed.
+await visit('sidePanel');
 await panel.locator('#status-text', { hasText: 'Changed' }).waitFor();
 
 // --- captures -----------------------------------------------------------------
@@ -139,19 +157,23 @@ async function shot(file, title, sub, [page, side]) {
 
 await shot('1-read-and-changed.png', 'Know which docs pages you have read',
   'Marks in the site\'s own menu: ✓ read · ↻ changed · ◐ partly read · ⚑ read later',
-  await capture('tokens', () => panel.locator('#sec-section').evaluate((d) => { d.open = false; })));
+  await capture('storage', () => panel.locator('#sec-section').evaluate((d) => { d.open = false; })));
 await shot('2-what-changed.png', 'See exactly what changed since you read it',
   'Come back to a page and get a word-by-word diff against your last read',
-  await capture('authentication', () => panel.evaluate(() => document.querySelector('#diff-section').scrollIntoView({ block: 'end' }))));
+  await capture('sidePanel', async () => {
+    await scrollToText(CHANGED);
+    await panel.evaluate(() => document.querySelector('#diff-section').scrollIntoView({ block: 'end' }));
+  }));
 await shot('3-highlights-notes.png', 'Highlight what matters, add notes, link Obsidian notes',
   'Highlights come back on every visit. Noted ones get a blue tone',
-  await capture('tokens', async () => {
+  await capture('storage', async () => {
+    await scrollToText(KEEP);
     await panel.locator('#hl-section').scrollIntoViewIfNeeded();
     await panel.evaluate(() => document.querySelector('#hl-section').scrollIntoView({ block: 'start' }));
   }));
 await shot('4-sections-read-later.png', 'Read long pages section by section, and flag pages for later',
   'Partly read pages show ◐. Read later pages, with your notes, come first every time',
-  await capture('rate-limits', () => docs.evaluate(() => scrollTo(0, 0))));
+  await capture('scripting', () => docs.evaluate(() => scrollTo(0, 0))));
 
 // Settings page.
 const options = await context.newPage();
@@ -179,6 +201,5 @@ await compose.setContent(`<!doctype html><html><body style="margin:0;width:440px
 await compose.screenshot({ path: path.join(out, 'promo-small-440x280.png') });
 
 await context.close();
-site.close();
 await rm(extDir, { recursive: true, force: true });
 console.log('Saved to', out);
