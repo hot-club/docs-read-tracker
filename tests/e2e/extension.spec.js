@@ -337,8 +337,8 @@ test('mark single sections of a page as read and flag the ones that change', asy
   expect(await mark('Usage')).toBeNull();
   const after = await docs.locator('h2', { hasText: 'Install' }).evaluate((h) => getComputedStyle(h, '::after').content);
   expect(after).toBe('"✓ read"');
-  // Marking sections does not mark the whole page as read.
-  await expect(panel.locator('#status-text')).toHaveText('Not read yet');
+  // Marking sections does not mark the whole page as read: it is partly read.
+  await expect(panel.locator('#status-text')).toHaveText('Partly read');
 
   // Restored on the next visit.
   await docs.reload();
@@ -365,6 +365,70 @@ test('mark single sections of a page as read and flag the ones that change', asy
   await expect(panel.locator('#sec-heading')).toHaveText('Sections (2 of 4 read)');
   await install.uncheck();
   await expect.poll(() => mark('Install')).toBeNull();
+
+  await docs.close();
+  await panel.close();
+});
+
+test('a page with sections marked is partly read until it is marked as read', async () => {
+  await sw.evaluate((origin) => chrome.storage.local.clear().then(() =>
+    chrome.storage.local.set({ sites: { [origin]: { addedAt: Date.now() } } })), server.origin);
+  server.state.version = 1;
+  const start = `${server.origin}/docs/start/`;
+  const docs = await context.newPage();
+  await docs.goto(start);
+  const tabId = await tabIdFor(start);
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${extId}/src/sidepanel/sidepanel.html?tabId=${tabId}`);
+  const sideMark = () => docs.locator('#side-start').getAttribute('data-drt-status');
+  const box = (title) => panel.locator('#secs label', { hasText: title }).locator('input');
+
+  await expect(panel.locator('#status-text')).toHaveText('Not read yet');
+  await expect(panel.locator('#sec-heading')).toHaveText('Sections (0 of 3 read)');
+
+  // Ticking one section is enough: the page becomes partly read everywhere.
+  await box('Install').check();
+  await expect(panel.locator('#status-text')).toHaveText('Partly read');
+  await expect(panel.locator('#status-detail')).toContainText('1 of 3 sections read');
+  await expect(panel.locator('#status-dot')).toHaveClass(/partial/);
+  await expect.poll(() => badge(tabId)).toBe('◐');
+  await expect(panel.locator('#site-heading')).toHaveText('Pages on this site (0 read · 1 partly read)');
+  await expect(panel.locator('#pages li .frac')).toHaveText('1/3');
+  await expect.poll(sideMark).toBe('partial');
+  const after = await docs.locator('#side-start').evaluate((a) => getComputedStyle(a, '::after').content);
+  expect(after).toBe('"◐"');
+
+  await box('Usage').check();
+  await expect(panel.locator('#status-detail')).toContainText('2 of 3 sections read');
+  await expect(panel.locator('#pages li .frac')).toHaveText('2/3');
+
+  // Still partly read on the next visit (badge set by the background check).
+  await docs.reload();
+  await expect.poll(() => badge(tabId)).toBe('◐');
+  await expect.poll(sideMark).toBe('partial');
+
+  // Unticking every section: back to not read.
+  await box('Install').uncheck();
+  await box('Usage').uncheck();
+  await expect(panel.locator('#status-text')).toHaveText('Not read yet');
+  await expect.poll(() => badge(tabId)).toBe('');
+  await expect.poll(sideMark).toBeNull();
+  await expect(panel.locator('#site-section')).toBeHidden();
+
+  // Mark as read wins over partly read; forgetting the page brings partly read back.
+  await box('Install').check();
+  await expect(panel.locator('#status-text')).toHaveText('Partly read');
+  await panel.getByRole('button', { name: 'Mark as read' }).click();
+  await expect(panel.locator('#status-text')).toHaveText('Read · no changes');
+  await expect.poll(sideMark).toBe('read');
+  await panel.getByRole('button', { name: 'Forget this page' }).click();
+  await expect(panel.locator('#status-text')).toHaveText('Partly read');
+  await expect.poll(sideMark).toBe('partial');
+
+  if (process.env.SCREENSHOT) {
+    await panel.setViewportSize({ width: 380, height: 520 });
+    await panel.screenshot({ path: path.join(root, 'docs/sidepanel-partial.png') });
+  }
 
   await docs.close();
   await panel.close();

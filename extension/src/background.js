@@ -1,6 +1,6 @@
 import { originOf, normalizeUrl, originPattern } from './lib/url.js';
 import {
-  isTracked, getSites, getPage, getIndex, getSettings, getHighlights, getSectionMarks, setPageStatus, hashBlocks,
+  isTracked, getSites, getPage, getIndex, getSettings, getHighlights, getSectionMarks, setPageStatus, hashBlocks, syncPartial,
 } from './lib/store.js';
 import { extractFromTab } from './lib/extract.js';
 import { setBadge } from './lib/badge.js';
@@ -65,14 +65,18 @@ async function checkTab(tabId, url) {
   const key = normalizeUrl(url);
   const [rec, secMarks] = await Promise.all([getPage(key), getSectionMarks(key)]);
   if (rec?.status === 'dismissed') return setBadge(tabId, 'dismissed');
-  if (!rec) await setBadge(tabId, 'unread');
   const hasSections = Object.keys(secMarks).length > 0;
+  if (!rec) await setBadge(tabId, hasSections ? 'partial' : 'unread');
   if (!rec && !hasSections) return;
 
   const content = await extractFromTab(tabId);
   // Ignore stale results if the tab navigated while we were extracting.
   if (!content || normalizeUrl(content.url) !== key) return;
-  if (hasSections) await paintSections(tabId, url, content.blocks, secMarks);
+  if (hasSections) {
+    const total = await paintSections(tabId, url, content.blocks, secMarks);
+    // Also fills in the "partly read" entry for sections marked before that status existed.
+    if (!rec) await syncPartial(key, { title: content.title, total, marks: secMarks });
+  }
   if (!rec) return;
 
   const hash = await hashBlocks(content.blocks);
@@ -110,6 +114,7 @@ async function paintSections(tabId, url, blocks = null, marks = null) {
     .map((s, i) => ({ title: s.title, occurrence: s.occurrence, status: statuses[i], intro: s.occurrence === 0 }))
     .filter((s) => s.status !== 'unread' && !s.intro);
   await markSectionsInTab(tabId, list);
+  return sections.length;
 }
 
 /** Run fn on every open tab of a tracked site (or of all tracked sites if origin is null). */

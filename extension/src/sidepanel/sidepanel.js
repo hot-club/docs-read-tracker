@@ -109,9 +109,7 @@ function renderPage() {
   }
   if (!rec || rec.hash === hash) renderSections();
   if (!rec) {
-    setStatus('', 'Not read yet', 'When you finish it, mark it as read to save a snapshot.',
-      [button('Mark as read', onMarkRead, true), button('Dismiss (not interested)', onDismiss)]);
-    setBadge(state.tab.id, 'unread');
+    renderUnread(0);
     return;
   }
 
@@ -169,6 +167,19 @@ function renderItem(item) {
   return node;
 }
 
+/** Not read yet, or partly read when some of its sections are marked (marked = number of marked sections). */
+function renderUnread(marked, done = 0, total = 0) {
+  const actions = [button('Mark as read', onMarkRead, true), button('Dismiss (not interested)', onDismiss)];
+  if (marked) {
+    const detail = total ? `${done} of ${total} sections read` : `${marked} section${marked > 1 ? 's' : ''} marked`;
+    setStatus('partial', 'Partly read', `${detail}. Mark it as read when you finish it.`, actions);
+    setBadge(state.tab.id, 'partial');
+  } else {
+    setStatus('', 'Not read yet', 'When you finish it, mark it as read to save a snapshot, or tick its sections as you go.', actions);
+    setBadge(state.tab.id, 'unread');
+  }
+}
+
 async function renderSiteList() {
   const idx = await getIndex(state.origin);
   // Dismissed pages go last; otherwise most recent first.
@@ -178,6 +189,7 @@ async function renderSiteList() {
   const read = count('read') + count('changed');
   const parts = [`${read} read`];
   if (count('changed')) parts.push(`${count('changed')} changed`);
+  if (count('partial')) parts.push(`${count('partial')} partly read`);
   if (count('dismissed')) parts.push(`${count('dismissed')} dismissed`);
   $('site-heading').textContent = `Pages on this site (${parts.join(' · ')})`;
   $('pages').replaceChildren(...entries.map(([url, v]) => {
@@ -186,10 +198,12 @@ async function renderSiteList() {
       e.preventDefault();
       chrome.tabs.update(state.tab.id, { url });
     });
-    const titles = { changed: 'Changed', dismissed: 'Dismissed', read: 'No changes' };
+    const partly = v.total ? `Partly read: ${v.sections} of ${v.total} sections` : `Partly read: ${v.sections} sections`;
+    const titles = { changed: 'Changed', dismissed: 'Dismissed', read: 'No changes', partial: partly };
     return el('li', { class: [url === state.key ? 'current' : '', v.status === 'dismissed' ? 'dismissed' : ''].join(' ').trim() },
       el('span', { class: `dot ${v.status}`, title: titles[v.status] ?? '' }),
       link,
+      v.status === 'partial' && v.total ? el('span', { class: 'frac', title: partly }, `${v.sections}/${v.total}`) : null,
       el('time', { datetime: new Date(v.readAt).toISOString() }, shortFmt.format(v.readAt)));
   }));
   $('site-section').hidden = entries.length === 0;
@@ -201,7 +215,10 @@ async function renderSections() {
   const my = seq;
   const { tab, key, content } = state;
   const sections = splitSections(content.blocks);
-  if (sections.length < 2) return;
+  if (sections.length < 2) {
+    if (!state.rec) renderUnread(Object.keys(await getSectionMarks(key)).length);
+    return;
+  }
   const [hashes, marks] = await Promise.all([
     Promise.all(sections.map((s) => hashBlocks(s.blocks))), getSectionMarks(key),
   ]);
@@ -210,11 +227,13 @@ async function renderSections() {
   const done = statuses.filter((s) => s === 'read').length;
   const changed = statuses.filter((s) => s === 'changed').length;
   $('sec-heading').textContent = `Sections (${done} of ${sections.length} read${changed ? ` · ${changed} changed` : ''})`;
+  if (!state.rec) renderUnread(Object.keys(marks).length, done, sections.length);
   const minLevel = Math.min(...sections.map((s) => s.level));
   $('secs').replaceChildren(...sections.map((s, i) => {
     const box = el('input', { type: 'checkbox' });
     box.checked = statuses[i] === 'read';
-    box.addEventListener('change', () => setSectionMark(key, s.id, box.checked ? hashes[i] : null));
+    box.addEventListener('change', () => setSectionMark(key, s.id, box.checked ? hashes[i] : null,
+      { title: content.title, total: sections.length }));
     const target = { title: s.title, occurrence: s.occurrence };
     return el('li', { class: statuses[i], style: `padding-inline-start: ${(s.level - minLevel) * 14}px` },
       el('label', { title: s.title }, box, el('span', {}, s.title)),
@@ -301,6 +320,7 @@ $('hl-add').addEventListener('click', async () => {
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && state.origin && `hl:${state.origin}` in changes) renderHighlights();
+  if (area === 'local' && state.origin && `index:${state.origin}` in changes && state.content) renderSiteList();
   if (area === 'local' && state.key && `sec:${state.key}` in changes && state.content
     && state.rec?.status !== 'dismissed') renderSections();
 });

@@ -11,10 +11,12 @@ A Chrome extension (Manifest V3) that keeps track of which documentation pages y
 - **Change detection.** When you open a page you have read, the extension compares it with your snapshot and sets the toolbar badge:
   - `✓` (green): read, no changes.
   - `!` (orange): changed since your last read.
+  - `◐` (blue): partly read: you ticked some of its sections but have not marked the whole page as read.
   - No badge: not read yet, or the site is not tracked.
 - **Diff view.** The side panel lists new, removed and modified blocks. Modified blocks show word-level changes. Unchanged content is collapsed and you can expand it.
 - **Dismiss pages.** Looked at a page and it is not for you? Click **Dismiss (not interested)**. The badge shows a grey `✗`, content changes on that page are no longer reported, and you can undo it.
 - **Read single sections.** The side panel lists the page's sections (each heading and the content up to the next one) with a checkbox. Ticked sections get a `✓ read` label next to their heading in the page. If a ticked section's content changes later, it is flagged as changed in the panel and in the page, without affecting the rest.
+- **Partly read pages.** As soon as you tick one section of a page you have not marked as read, the page becomes *partly read*: a blue `◐` on the badge, in the site's menu and in the side panel's list of pages (with how many sections you have read, such as `2/5`). Marking the whole page as read replaces it; unticking every section clears it.
 
   ![Side panel with the sections of a page, one changed](docs/sidepanel-sections.png)
 
@@ -22,7 +24,7 @@ A Chrome extension (Manifest V3) that keeps track of which documentation pages y
 
   ![Highlighted text on a docs page](docs/page-highlights.png)
 
-- **Marks in the site's menu.** In the site's own sidebar and navigation menus, links to pages you have read get a green `✓`, and links to pages that changed since you read them get an orange `●`, and dismissed pages get a grey `✗`. Marks update as soon as you mark a page as read, and also on links the site renders later (collapsed sections, single-page docs apps). You can turn this off in the side panel.
+- **Marks in the site's menu.** In the site's own sidebar and navigation menus, links to pages you have read get a green `✓`, and links to pages that changed since you read them get an orange `●`, partly read pages get a blue `◐`, and dismissed pages get a grey `✗`. Marks update as soon as you mark a page as read, and also on links the site renders later (collapsed sections, single-page docs apps). You can turn this off in the side panel.
 
   ![Site sidebar with a changed page marked](docs/sidebar-marks.png)
 
@@ -48,9 +50,9 @@ Requires Chrome 116 or later.
 3. When you finish reading a page, click **Mark as read**.
 4. When you come back later, check the badge. If it shows `!`, open the side panel to see what changed, then click **Mark changes as read** to save the new version as your snapshot.
 5. Not interested in a page? Click **Dismiss (not interested)**.
-6. On long pages, tick the sections you have read as you go.
+6. On long pages, tick the sections you have read as you go. The page shows as partly read (`◐`) until you mark it as read.
 7. Highlight anything you want to remember: select it and press `Alt+Shift+H` (or use the side panel or the right-click menu).
-8. Use the site's sidebar as a map: `✓` means read, `●` means changed since you read it, `✗` means dismissed. To hide these marks, clear **Mark read pages in the site's menu** at the bottom of the side panel.
+8. Use the site's sidebar as a map: `✓` means read, `●` means changed since you read it, `◐` means partly read, `✗` means dismissed. To hide these marks, clear **Mark read pages in the site's menu** at the bottom of the side panel.
 
 To stop tracking a site, click **Stop tracking this site** at the bottom of the side panel. This revokes the permission for that site. Your saved pages for the site are kept.
 
@@ -79,7 +81,7 @@ npm run zip       # builds dist/docs-read-tracker-<version>.zip for the Chrome W
 npm run icons     # regenerates the PNG icons (Python 3, no dependencies)
 ```
 
-The end-to-end tests run a local docs site, mark a page as read, change the site's content, and check the badge, the diff, the reading list, the marks in the site's sidebar, dismissed pages, section marks and highlights. Permission prompts cannot be clicked in automation, so the test copy of the extension pre-grants `http://127.0.0.1/*`.
+The end-to-end tests run a local docs site, mark a page as read, change the site's content, and check the badge, the diff, the reading list, the marks in the site's sidebar, dismissed pages, section marks, partly read pages and highlights. Permission prompts cannot be clicked in automation, so the test copy of the extension pre-grants `http://127.0.0.1/*`.
 
 Regenerate the README screenshots with `SCREENSHOT=1 npx playwright test`.
 

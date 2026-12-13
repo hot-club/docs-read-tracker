@@ -1,6 +1,7 @@
 // Persistence in chrome.storage.local.
 //   sites            -> { [origin]: { addedAt } }
-//   index:<origin>   -> { [pageKey]: { title, readAt, status } }   (small, for lists; status read|changed|dismissed)
+//   index:<origin>   -> { [pageKey]: { title, readAt, status, sections?, total? } }
+//                     (small, for lists; status read|changed|dismissed|partial — partial = no snapshot, some sections marked)
 //   page:<pageKey>   -> full snapshot { url, title, blocks, hash, readAt, firstReadAt, readCount, status, checkedAt }
 //   settings         -> { markLinks }
 //   hl:<origin>      -> highlights per page (see below)
@@ -107,8 +108,11 @@ export async function setPageStatus(url, status) {
 }
 
 export async function forgetPage(url) {
+  const title = (await getIndex(new URL(url).origin))[url]?.title;
   await chrome.storage.local.remove(pageKey(url));
   await updateIndex(url, null);
+  // Sections marked as read survive: the page goes back to "partly read".
+  await syncPartial(url, { title });
 }
 
 export async function exportAll() {
@@ -174,11 +178,41 @@ export async function getSectionMarks(url) {
   return r[k] ?? {};
 }
 
-/** Mark a section as read (with the hash of its current content), or unmark it (hash = null). */
-export async function setSectionMark(url, id, hash) {
+/**
+ * Mark a section as read (with the hash of its current content), or unmark it (hash = null).
+ * opts: { title, total } of the page, used for its "partly read" entry in the site list.
+ */
+export async function setSectionMark(url, id, hash, opts = {}) {
   const marks = await getSectionMarks(url);
   if (hash) marks[id] = { hash, readAt: Date.now() };
   else delete marks[id];
   if (Object.keys(marks).length) await chrome.storage.local.set({ [secKey(url)]: marks });
   else await chrome.storage.local.remove(secKey(url));
+  await syncPartial(url, { ...opts, marks });
+}
+
+/**
+ * A page without a snapshot (not marked as read, not dismissed) is "partly read"
+ * while at least one of its sections is marked. Keeps its site-index entry in sync.
+ * Pages that are read, changed or dismissed keep their own status.
+ */
+export async function syncPartial(url, { title, total, marks } = {}) {
+  if (await getPage(url)) return;
+  marks ??= await getSectionMarks(url);
+  const origin = new URL(url).origin;
+  const idx = await getIndex(origin);
+  const prev = idx[url];
+  const n = Object.keys(marks).length;
+  if (!n) {
+    if (!prev) return;
+    delete idx[url];
+  } else {
+    const readAt = Math.max(...Object.values(marks).map((m) => m.readAt));
+    const next = {
+      title: title || prev?.title || url, readAt, status: 'partial', sections: n, total: total ?? prev?.total,
+    };
+    if (prev && JSON.stringify(prev) === JSON.stringify(next)) return;
+    idx[url] = next;
+  }
+  await chrome.storage.local.set({ [indexKey(origin)]: idx });
 }

@@ -20,7 +20,7 @@ Nothing. The extension makes no network requests and uses no analytics or third-
 
 ## Access to websites
 
-The extension reads page content, and adds read/changed/dismissed marks to links in the page's menus, section marks and your highlights, only on sites you have explicitly chosen to track, after granting Chrome's permission prompt for each one. You can revoke access at any time with **Stop tracking this site**, or from `chrome://extensions`.
+The extension reads page content, and adds read/changed/partly read/dismissed marks to links in the page's menus, section marks and your highlights, only on sites you have explicitly chosen to track, after granting Chrome's permission prompt for each one. You can revoke access at any time with **Stop tracking this site**, or from `chrome://extensions`.
 
 ## Deleting your data
 
