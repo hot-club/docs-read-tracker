@@ -10,6 +10,14 @@
 import { originOf, normalizeUrl } from './url.js';
 import { isTracked, addHighlight } from './store.js';
 
+/** True when a highlight has a note or links that are shown (their features are on). */
+export const isNoted = (h, settings) => Boolean((settings.notes && h.note?.trim()) || (settings.obsidianLinks && h.links?.length));
+
+/** What the page needs to paint: the quote, and whether it gets the "noted" tone. */
+export const paintable = (items, settings) => items.map(({ id, text, prefix, suffix, ...h }) => ({
+  id, text, prefix, suffix, noted: isNoted(h, settings),
+}));
+
 /**
  * Injected with chrome.scripting.executeScript, so it must be self-contained.
  * @param {'capture'|'apply'|'scroll'} cmd
@@ -20,6 +28,7 @@ import { isTracked, addHighlight } from './store.js';
 export function highlighter(cmd, arg) {
   const NAME = 'drt-highlight';
   const FOCUS = 'drt-highlight-focus';
+  const NOTED = 'drt-highlight-noted'; // highlights with a note or links: a blue tone, underlined
   const CONTEXT = 40;
   if (!globalThis.CSS?.highlights || !document.body) return null;
   const state = (globalThis.__drtHighlights ??= { items: [], observer: null, timer: 0 });
@@ -100,6 +109,7 @@ export function highlighter(cmd, arg) {
     style.id = 'drt-highlight-style';
     style.textContent = `
       ::highlight(${NAME}) { background-color: #fde047; color: #1f2328; }
+      ::highlight(${NOTED}) { background-color: #bae6fd; color: #1f2328; text-decoration: underline 2px #0b57d0; }
       ::highlight(${FOCUS}) { background-color: #f59e0b; color: #1f2328; }`;
     (document.head || document.documentElement).append(style);
   }
@@ -107,15 +117,17 @@ export function highlighter(cmd, arg) {
   function paint() {
     const m = model();
     const found = {};
-    const ranges = [];
+    const ranges = { [NAME]: [], [NOTED]: [] };
     for (const h of state.items) {
       const at = locate(m, h);
       if (at < 0) continue;
       found[h.id] = at;
-      ranges.push(rangeFor(m, at, h));
+      ranges[h.noted ? NOTED : NAME].push(rangeFor(m, at, h));
     }
-    if (ranges.length) CSS.highlights.set(NAME, new Highlight(...ranges));
-    else CSS.highlights.delete(NAME);
+    for (const [name, list] of Object.entries(ranges)) {
+      if (list.length) CSS.highlights.set(name, new Highlight(...list));
+      else CSS.highlights.delete(name);
+    }
     return found;
   }
 
@@ -192,13 +204,18 @@ export const scrollToHighlight = (tabId, item) => run(tabId, 'scroll', item);
 
 /**
  * Save the text selected in a tab as a highlight.
- * @returns {Promise<{ok: true} | {ok: false, reason: 'untracked'|'empty'}>}
+ * withNote: the side panel opens the note editor of the new highlight (right-click › Highlight and add note).
+ * @returns {Promise<{ok: true, id: string} | {ok: false, reason: 'untracked'|'empty'}>}
  */
-export async function highlightSelection(tab) {
+export async function highlightSelection(tab, { withNote = false } = {}) {
   const origin = originOf(tab?.url);
   if (!origin || !(await isTracked(origin))) return { ok: false, reason: 'untracked' };
   const quote = await run(tab.id, 'capture');
   if (!quote) return { ok: false, reason: 'empty' };
-  await addHighlight(normalizeUrl(tab.url), tab.title, quote);
-  return { ok: true };
+  const id = crypto.randomUUID();
+  const url = normalizeUrl(tab.url);
+  // Set before the highlight exists, so the panel finds it on the render the new highlight triggers.
+  if (withNote) await chrome.storage.session.set({ pendingNote: { url, id } });
+  await addHighlight(url, tab.title, quote, id);
+  return { ok: true, id };
 }

@@ -35,12 +35,17 @@ A Chrome extension (Manifest V3) that keeps track of which documentation pages y
 
   ![Highlighted text on a docs page](docs/page-highlights.png)
 
+- **Notes on highlights.** Click **Add note** under a highlight in the side panel, or right-click selected text and choose **Highlight and add a note**. Write anything (Markdown works); it saves as you type. Highlights with a note turn a blue, underlined tone on the page and get a `📝` in the side panel, so you can tell them apart from plain highlights.
+- **Links to Obsidian notes.** Click **Link Obsidian note** under a highlight and paste the note's Obsidian link (in Obsidian, right-click the note › **Copy Obsidian URL**), or type `[[Note name]]` after setting your vault's name in **Settings**. The link opens the note in the Obsidian app. A highlight can have several links.
+
+  ![A highlight with a note and two links to Obsidian notes](docs/sidepanel-notes.png)
+
 - **Marks in the site's menu.** In the site's own sidebar and navigation menus, links to pages you have read get a green `✓`, and links to pages that changed since you read them get an orange `↻`, partly read pages get a blue `◐`, and dismissed pages get a grey `✗`. Each status has its own shape, not only its own colour, a label for screen readers, and a lighter palette on dark-themed sites. **What the marks mean** at the bottom of the side panel explains them. Marks update as soon as you mark a page as read, and also on links the site renders later (collapsed sections, single-page docs apps). You can turn this off in **Settings**.
 
   ![Site sidebar with a changed page marked](docs/sidebar-marks.png)
 
 - **Reading list per site.** Lists every page you have read on the current site, with its status and the date you last read it.
-- **Settings page.** Turn each feature on or off: marks in the site's menu, sections, highlights and Read later. A feature you turn off disappears from the side panel, the pages, the right-click menu and its keyboard shortcut; its data is kept, so turning it back on brings everything back. The page also lists the tracked sites (with **Stop tracking**), the keyboard shortcuts, and **Export data**, which downloads all your data as JSON. Open it with **Settings** at the bottom of the side panel, or right-click the extension icon › **Options**.
+- **Settings page.** Turn each feature on or off: marks in the site's menu, sections, highlights, Read later, notes on highlights and links to Obsidian notes. Set your Obsidian vault's name for `[[links]]`. A feature you turn off disappears from the side panel, the pages, the right-click menu and its keyboard shortcut; its data is kept, so turning it back on brings everything back. The page also lists the tracked sites (with **Stop tracking**), the keyboard shortcuts, and **Export data**, which downloads all your data as JSON. Open it with **Settings** at the bottom of the side panel, or right-click the extension icon › **Options**.
 
   ![Settings page with the feature switches](docs/options.png)
 
@@ -64,7 +69,7 @@ Requires Chrome 116 or later. It also works in Brave: load it from `brave://exte
 4. When you come back later, check the badge. If it shows `!`, open the side panel to see what changed, then click **Mark changes as read** to save the new version as your snapshot.
 5. Not interested in a page? Click **Dismiss**.
 6. On long pages, tick the sections you have read as you go. The page shows as partly read (`◐`) until you mark it as read.
-7. Highlight anything you want to remember: select it and press `Alt+Shift+H` (or use the side panel or the right-click menu).
+7. Highlight anything you want to remember: select it and press `Alt+Shift+H` (or use the side panel or the right-click menu). Add a note to it, or link it to a note in your Obsidian vault.
 8. Use the site's sidebar as a map: `✓` means read, `↻` means changed since you read it, `◐` means partly read, `✗` means dismissed, `⚑` means flagged to read later. To hide these marks, turn off **Marks in the site's menu** in **Settings**.
 9. Flag pages to come back to with **Read later** or `Alt+Shift+L`, or right-click their link in the site's menu. The side panel lists them first whenever you visit the site.
 10. Don't use some feature? Turn it off in **Settings** (bottom of the side panel).
@@ -78,7 +83,7 @@ To stop tracking a site, click **Stop tracking this site** at the bottom of the 
 | `storage`, `unlimitedStorage` | Save page snapshots locally. Snapshots of many doc pages can exceed the default 10 MB quota. |
 | `sidePanel` | Show the status and diff in the side panel. |
 | `scripting` | Extract the text of the current page on tracked sites, and add the read/changed marks to links in the site's menus. |
-| `contextMenus` | Add **Highlight selection** and **Read later: flag / unflag this page** to the right-click menu, only on tracked sites. |
+| `contextMenus` | Add **Highlight selection**, **Highlight and add a note** and **Read later: flag / unflag this page** to the right-click menu, only on tracked sites. |
 | `tabs` | Read the current tab's URL and title, to know which page you are on and whether its site is tracked. |
 | Optional host permissions (`http://*/*`, `https://*/*`) | Requested at runtime, one site at a time, only when you click **Track this site**. |
 
@@ -97,7 +102,7 @@ npm run zip       # builds dist/docs-read-tracker-<version>.zip for the Chrome W
 npm run icons     # regenerates the PNG icons (Python 3, no dependencies)
 ```
 
-The end-to-end tests run a local docs site, mark a page as read, change the site's content, and check the badge, the diff, the reading list, the marks in the site's sidebar, dismissed pages, section marks, partly read pages, highlights, Read later and the Settings page. Permission prompts cannot be clicked in automation, so the test copy of the extension pre-grants `http://127.0.0.1/*`.
+The end-to-end tests run a local docs site, mark a page as read, change the site's content, and check the badge, the diff, the reading list, the marks in the site's sidebar, dismissed pages, section marks, partly read pages, highlights, notes and Obsidian links on highlights, Read later and the Settings page. Permission prompts cannot be clicked in automation, so the test copy of the extension pre-grants `http://127.0.0.1/*`.
 
 Regenerate the README screenshots with `SCREENSHOT=1 npx playwright test`.
 
@@ -114,6 +119,7 @@ extension/
   src/lib/badge.js           toolbar badge
   src/lib/sections.js        page sections, per-section read marks
   src/lib/highlights.js      highlights: capture, re-anchoring and painting (CSS Custom Highlight API)
+  src/lib/obsidian.js        links to Obsidian notes: parse obsidian:// URLs and [[wikilinks]]
   src/lib/marks.js           read/changed marks on links in the site's menus (injected with chrome.scripting)
   src/sidepanel/             side panel UI
   src/options/               Settings page: feature switches, tracked sites, shortcuts, export
@@ -128,6 +134,7 @@ scripts/                     icon generator and ZIP build (Python 3)
 - Change detection runs when you visit a page. The extension does not poll sites in the background.
 - Sections are detected from `h2`–`h6` headings in the page's main content. Section marks in the page are matched by heading text.
 - A highlight is found again by its text and the text around it. If that text is edited, the highlight is reported as not found.
+- Links to Obsidian notes open the Obsidian app through `obsidian://` links. The browser may ask the first time whether to open Obsidian. The extension does not read your vault, so it cannot tell whether a linked note still exists.
 - The keyboard shortcuts (`Alt+Shift+H`, `Alt+Shift+L`; on a Mac, Alt is Option) can be changed, or may be taken by another extension: see `chrome://extensions/shortcuts` (`brave://extensions/shortcuts` in Brave).
 - Menu marks apply to links inside `nav`, `aside`, `[role=navigation]` and elements whose class or id contains `sidebar` or `sidenav`. Menus built with other markup are not marked. The mark is a small element added at the end of each link, so a docs theme's own styling of the active item does not hide it; the current page's item is marked even when the site renders it without a real link (`aria-current="page"`).
 - Menu marks reflect the status from your last visit to each page. A page that changed but that you have not visited since is still shown as `✓`.

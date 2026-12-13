@@ -1,14 +1,15 @@
 import { originOf, normalizeUrl, originPattern } from '../lib/url.js';
 import {
   addSite, removeSite, dismissPage, undismissPage, isTracked, getPage, getIndex, savePage, setPageStatus, forgetPage, hashBlocks,
-  getSettings, getHighlights, removeHighlight, getSectionMarks, setSectionMark,
+  getSettings, getHighlights, removeHighlight, updateHighlight, getSectionMarks, setSectionMark,
   getReadLater, setReadLater, toggleReadLater,
 } from '../lib/store.js';
 import { extractFromTab } from '../lib/extract.js';
 import { diffBlocks, buildView, collapse } from '../lib/diff.js';
 import { setBadge } from '../lib/badge.js';
 import { splitSections, sectionStatuses, markSectionsInTab } from '../lib/sections.js';
-import { applyHighlights, scrollToHighlight, highlightSelection } from '../lib/highlights.js';
+import { applyHighlights, scrollToHighlight, highlightSelection, paintable, isNoted } from '../lib/highlights.js';
+import { parseObsidianLink, isObsidianUri } from '../lib/obsidian.js';
 import { siteSuffix, shortTitle } from '../lib/titles.js';
 import { DEFAULT_SETTINGS } from '../lib/store.js';
 
@@ -87,6 +88,7 @@ async function refresh() {
   const [tab, current] = await Promise.all([targetTab().catch(() => null), getSettings()]);
   if (my !== seq) return;
   settings = current;
+  if (state?.key !== normalizeUrl(tab?.url ?? '')) editing = null; // another page: close any open note editor
   applyFeatureVisibility();
   state = { tab, origin: originOf(tab?.url), key: normalizeUrl(tab?.url ?? ''), content: null, hash: null, rec: null, suffix: '' };
 
@@ -409,17 +411,28 @@ $('later-toggle').addEventListener('click', () => toggleReadLater(state.key, sta
 
 // --- highlights --------------------------------------------------------------
 
+// Which highlight has its note editor or link box open: { id, kind: 'note'|'link' }, or null.
+let editing = null;
+let noteTimer = 0;
+
 async function renderHighlights() {
   const my = seq;
   const { tab, key, origin } = state;
-  const all = await getHighlights(origin);
+  const [all, { pendingNote } = {}] = await Promise.all([getHighlights(origin), chrome.storage.session.get('pendingNote')]);
   const items = all[key]?.items ?? [];
-  const found = items.length ? await applyHighlights(tab.id, items).catch(() => null) : {};
+  const found = items.length ? await applyHighlights(tab.id, paintable(items, settings)).catch(() => null) : {};
   if (my !== seq || !settings.highlights) return;
 
   if (pendingScroll && pendingScroll.url === key) {
     scrollToHighlight(tab.id, pendingScroll.item).catch(() => {});
     pendingScroll = null;
+  }
+  // Right-click › Highlight and add a note: open the editor of that highlight once it is listed.
+  let focusNote = null;
+  if (pendingNote?.url === key && settings.notes && items.some((h) => h.id === pendingNote.id)) {
+    editing = { id: pendingNote.id, kind: 'note' };
+    focusNote = pendingNote.id;
+    chrome.storage.session.remove('pendingNote');
   }
 
   // Page order first; highlights whose text is gone go last.
@@ -428,14 +441,28 @@ async function renderHighlights() {
   $('hl-heading').textContent = `Highlights${items.length ? ` (${items.length})` : ''}`;
   $('hls').replaceChildren(...sorted.map((h) => {
     const missing = found && !(h.id in found);
-    return el('li', { class: missing ? 'hl missing' : 'hl' },
+    const noted = isNoted(h, settings);
+    const editNote = settings.notes && editing?.id === h.id && editing.kind === 'note';
+    const addLink = settings.obsidianLinks && editing?.id === h.id && editing.kind === 'link';
+    const cls = ['hl', missing && 'missing', noted && 'noted'].filter(Boolean).join(' ');
+    return el('li', { class: cls, 'data-id': h.id },
       el('q', {}, h.text),
+      settings.notes && h.note && !editNote ? noteView(h, () => openEditor(h.id, 'note')) : null,
+      editNote ? noteEditor(key, h) : null,
+      settings.obsidianLinks && h.links?.length ? linkList(h, (link) => removeLink(key, h, link)) : null,
+      addLink ? linkForm(key, h) : null,
       el('div', { class: 'meta' },
+        noted ? el('span', { class: 'noted-mark', title: 'Has a note or links' }, '📝') : null,
         el('time', { datetime: new Date(h.createdAt).toISOString() }, shortFmt.format(h.createdAt)),
         missing ? el('span', { class: 'warn' }, 'Not found on the current page') : null,
         missing ? null : el('button', { type: 'button', class: 'link', onclick: () => scrollToHighlight(tab.id, h) }, 'Go to'),
+        settings.notes && !editNote
+          ? el('button', { type: 'button', class: 'link', onclick: () => openEditor(h.id, 'note') }, h.note ? 'Edit note' : 'Add note') : null,
+        settings.obsidianLinks && !addLink
+          ? el('button', { type: 'button', class: 'link', onclick: () => openEditor(h.id, 'link') }, 'Link Obsidian note') : null,
         el('button', { type: 'button', class: 'link', onclick: () => removeHighlight(key, h.id) }, 'Delete')));
   }));
+  if (focusNote) $('hls').querySelector(`[data-id="${focusNote}"] textarea`)?.focus();
 
   const others = Object.entries(all).filter(([url]) => url !== key);
   const count = others.reduce((n, [, v]) => n + v.items.length, 0);
@@ -449,14 +476,111 @@ async function renderHighlights() {
     };
     return [
       el('h3', {}, el('a', { href: url, title: url, onclick: go(null) }, nice(v.title) || new URL(url).pathname)),
-      el('ul', { class: 'hls' }, ...v.items.map((h) => el('li', { class: 'hl' },
+      el('ul', { class: 'hls' }, ...v.items.map((h) => el('li', { class: isNoted(h, settings) ? 'hl noted' : 'hl' },
         el('q', {}, h.text),
+        settings.notes && h.note ? noteView(h) : null,
+        settings.obsidianLinks && h.links?.length ? linkList(h) : null,
         el('div', { class: 'meta' },
+          isNoted(h, settings) ? el('span', { class: 'noted-mark', title: 'Has a note or links' }, '📝') : null,
           el('time', {}, shortFmt.format(h.createdAt)),
           el('button', { type: 'button', class: 'link', onclick: go(h) }, 'Go to'))))),
     ];
   }));
   $('hl-section').hidden = false;
+}
+
+function openEditor(id, kind) {
+  editing = { id, kind };
+  renderHighlights().then(() => $('hls').querySelector(`[data-id="${id}"] ${kind === 'note' ? 'textarea' : 'input'}`)?.focus());
+}
+
+function closeEditor() {
+  editing = null;
+  renderHighlights();
+}
+
+const excerpt = (text) => (text.length > 60 ? `${text.slice(0, 57)}…` : text);
+
+/** The note as written (Markdown source), clamped. Clicking it opens the editor. */
+function noteView(h, onEdit) {
+  const props = { class: 'hl-note' };
+  if (onEdit) Object.assign(props, { role: 'button', tabindex: '0', title: 'Edit note', onclick: onEdit,
+    onkeydown: (e) => { if (e.key === 'Enter') onEdit(); } });
+  return el('div', props, h.note);
+}
+
+/** Note editor: saves as you type; Done or Escape closes it. An empty note is removed. */
+function noteEditor(key, h) {
+  const save = (value) => updateHighlight(key, h.id, { note: value });
+  const status = el('span', { class: 'saved', role: 'status', 'aria-live': 'polite' });
+  const area = el('textarea', {
+    class: 'note-edit', rows: '4', placeholder: 'Write a note… Markdown works.', 'aria-label': `Note on “${excerpt(h.text)}”`,
+    oninput: () => {
+      clearTimeout(noteTimer);
+      status.textContent = '';
+      noteTimer = setTimeout(() => save(area.value).then(() => { status.textContent = 'Saved'; }), 400);
+    },
+    onkeydown: (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); done(); }
+    },
+  });
+  area.value = h.note ?? '';
+  const done = async () => {
+    clearTimeout(noteTimer);
+    await save(area.value);
+    closeEditor();
+  };
+  return el('div', { class: 'editor' }, area,
+    el('div', { class: 'editor-row' }, status, el('button', { type: 'button', class: 'btn small-btn', onclick: done }, 'Done')));
+}
+
+/** Links to Obsidian notes. They open the note in the Obsidian app. */
+function linkList(h, onRemove) {
+  return el('ul', { class: 'ob-links' }, ...h.links.filter((l) => isObsidianUri(l.url)).map((l) => el('li', {},
+    el('a', { href: l.url, class: 'ob-link', title: l.path ? `Open ${l.path} in Obsidian` : 'Open in Obsidian' },
+      el('span', { class: 'ob-icon', 'aria-hidden': 'true' }, '◆'), l.title),
+    onRemove ? el('button', { type: 'button', class: 'icon-btn small', 'aria-label': `Remove link to ${l.title}`, onclick: () => onRemove(l) }, '✕') : null)));
+}
+
+const LINK_ERRORS = {
+  empty: 'Paste a link to a note first.',
+  format: 'Paste an obsidian:// link (in Obsidian, right-click a note › Copy Obsidian URL) or a [[Note name]].',
+  vault: null, // built in linkForm: it has a button to open Settings
+};
+
+/** Box to paste an obsidian:// link or a [[wikilink]]. */
+function linkForm(key, h) {
+  const error = el('p', { class: 'form-error', role: 'alert' });
+  const input = el('input', {
+    type: 'text', class: 'link-input', placeholder: 'obsidian://… or [[Note name]]', 'aria-label': `Link an Obsidian note to “${excerpt(h.text)}”`,
+    onkeydown: (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); add(); }
+      if (e.key === 'Escape') { e.preventDefault(); closeEditor(); }
+    },
+  });
+  const add = async () => {
+    const res = parseObsidianLink(input.value, settings.obsidianVault);
+    if (!res.ok) {
+      error.replaceChildren(...(res.error === 'vault'
+        ? ['To use [[links]], set your vault\'s name in ',
+          el('button', { type: 'button', class: 'link', onclick: () => chrome.runtime.openOptionsPage() }, 'Settings'), '.']
+        : [LINK_ERRORS[res.error]]));
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+      return;
+    }
+    const links = (h.links ?? []).filter((l) => l.url !== res.link.url);
+    await updateHighlight(key, h.id, { links: [...links, res.link] });
+    closeEditor();
+  };
+  return el('div', { class: 'editor' }, input, error,
+    el('div', { class: 'editor-row' },
+      el('button', { type: 'button', class: 'link', onclick: closeEditor }, 'Cancel'),
+      el('button', { type: 'button', class: 'btn small-btn', onclick: add }, 'Add link')));
+}
+
+function removeLink(key, h, link) {
+  return updateHighlight(key, h.id, { links: (h.links ?? []).filter((l) => l.url !== link.url) });
 }
 
 async function loadShortcuts() {
@@ -486,7 +610,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
     refresh();
     return;
   }
-  if (area === 'local' && state.origin && `hl:${state.origin}` in changes && settings.highlights) renderHighlights();
+  // Don't rebuild the list under the cursor while a note or link is being typed (the page is repainted by the worker).
+  if (area === 'local' && state.origin && `hl:${state.origin}` in changes && settings.highlights
+    && !document.activeElement?.closest('#hls .editor')) renderHighlights();
+  if (area === 'session' && changes.pendingNote?.newValue?.url === state.key && settings.highlights) renderHighlights();
   if (area === 'local' && state.origin && `index:${state.origin}` in changes && state.content) renderSiteList();
   if (area === 'local' && state.origin && (`later:${state.origin}` in changes || `index:${state.origin}` in changes)
     && !$('untrack').hidden && settings.readLater) {

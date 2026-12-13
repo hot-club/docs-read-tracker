@@ -141,6 +141,9 @@ export const DEFAULT_SETTINGS = {
   sections: true, // tick sections one by one; "partly read" pages
   highlights: true, // highlight text on the page
   readLater: true, // flag pages to read later
+  notes: true, // a note (Markdown) on each highlight
+  obsidianLinks: true, // links from highlights to Obsidian notes
+  obsidianVault: '', // vault name, to turn [[wikilinks]] into obsidian:// links (not a switch)
 };
 
 export async function getSettings() {
@@ -154,7 +157,9 @@ export async function setSettings(patch) {
   return settings;
 }
 
-// hl:<origin> -> { [pageKey]: { title, items: [{ id, text, prefix, suffix, createdAt }] } }
+// hl:<origin> -> { [pageKey]: { title, items: [{ id, text, prefix, suffix, createdAt, note?, links?, updatedAt? }] } }
+//   note:  Markdown text written by the user.
+//   links: [{ url, title, path }] obsidian:// links to notes in a vault (see obsidian.js).
 const hlKey = (origin) => `hl:${origin}`;
 
 export async function getHighlights(origin) {
@@ -163,13 +168,26 @@ export async function getHighlights(origin) {
   return r[k] ?? {};
 }
 
-export async function addHighlight(url, title, { text, prefix, suffix }) {
+export async function addHighlight(url, title, { text, prefix, suffix }, id = crypto.randomUUID()) {
   const origin = new URL(url).origin;
   const all = await getHighlights(origin);
   const entry = (all[url] ??= { title, items: [] });
   if (title) entry.title = title;
-  const item = { id: crypto.randomUUID(), text, prefix, suffix, createdAt: Date.now() };
+  const item = { id, text, prefix, suffix, createdAt: Date.now() };
   entry.items.push(item);
+  await chrome.storage.local.set({ [hlKey(origin)]: all });
+  return item;
+}
+
+/** Change a highlight's note or links. An empty note or link list is removed. Resolves to the item, or null. */
+export async function updateHighlight(url, id, patch) {
+  const origin = new URL(url).origin;
+  const all = await getHighlights(origin);
+  const item = all[url]?.items.find((h) => h.id === id);
+  if (!item) return null;
+  Object.assign(item, patch, { updatedAt: Date.now() });
+  if (!item.note?.trim()) delete item.note;
+  if (!item.links?.length) delete item.links;
   await chrome.storage.local.set({ [hlKey(origin)]: all });
   return item;
 }

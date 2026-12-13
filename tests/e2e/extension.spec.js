@@ -273,6 +273,132 @@ test('highlights are saved, restored on the next visit and listed in the side pa
   await panel.close();
 });
 
+test('notes on highlights and links to Obsidian notes', async () => {
+  await sw.evaluate((origin) => chrome.storage.local.clear().then(() =>
+    chrome.storage.local.set({ sites: { [origin]: { addedAt: Date.now() } } })), server.origin);
+  server.state.version = 1;
+  const start = `${server.origin}/docs/start/`;
+  const docs = await context.newPage();
+  await docs.goto(start);
+  const tabId = await tabIdFor(start);
+  const panel = await context.newPage();
+  await panel.goto(`chrome-extension://${extId}/src/sidepanel/sidepanel.html?tabId=${tabId}`);
+  await expect(panel.locator('#status-text')).toHaveText('Not read yet');
+  const select = (selector, a, b) => docs.evaluate(([s, x, y]) => {
+    const node = document.querySelector(s).firstChild;
+    const range = new Range();
+    range.setStart(node, node.data.indexOf(x));
+    range.setEnd(node, node.data.indexOf(y) + y.length);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+  }, [selector, a, b]);
+  const painted = (name) => docs.evaluate((n) => [...(CSS.highlights.get(n) ?? [])].map((r) => r.toString()), name);
+  const stored = () => sw.evaluate(async ([o, k]) => (await chrome.storage.local.get(`hl:${o}`))[`hl:${o}`]?.[k]?.items ?? [],
+    [server.origin, start.replace(/\/$/, '')]);
+
+  await select('article > p', 'install the Example SDK', 'first request');
+  await panel.getByRole('button', { name: 'Highlight selection' }).click();
+  const item = panel.locator('#hls .hl').first();
+  await expect(item).not.toHaveClass(/noted/);
+  await expect.poll(() => painted('drt-highlight')).toHaveLength(1);
+
+  // Add a note: it saves as you type, and the highlight turns to the "noted" tone.
+  await item.getByRole('button', { name: 'Add note' }).click();
+  const area = item.getByRole('textbox', { name: /^Note on “install the Example SDK/ });
+  await expect(area).toBeFocused();
+  await area.fill('Needs an API key first.\nSee **Auth**.');
+  await expect(item.getByRole('status')).toHaveText('Saved');
+  await expect.poll(async () => (await stored())[0]?.note).toBe('Needs an API key first.\nSee **Auth**.');
+  await expect.poll(() => painted('drt-highlight-noted')).toEqual(['install the Example SDK and make your first request']);
+  await expect.poll(() => painted('drt-highlight')).toEqual([]);
+  await item.getByRole('button', { name: 'Done' }).click();
+  await expect(item.locator('.hl-note')).toHaveText('Needs an API key first.\nSee **Auth**.');
+  await expect(item).toHaveClass(/noted/);
+  await expect(item.locator('.noted-mark')).toHaveText('📝');
+  await expect(item.getByRole('button', { name: 'Edit note' })).toBeVisible();
+
+  // Link a note with a copied obsidian:// URL.
+  await item.getByRole('button', { name: 'Link Obsidian note' }).click();
+  const linkBox = item.getByRole('textbox', { name: /^Link an Obsidian note to/ });
+  await linkBox.fill('https://example.com/not-obsidian');
+  await item.getByRole('button', { name: 'Add link' }).click();
+  await expect(item.getByRole('alert')).toContainText('Paste an obsidian:// link');
+  await linkBox.fill('obsidian://open?vault=ai-brain&file=Docs%2FExample%2FAPI%20keys');
+  await linkBox.press('Enter');
+  const link = item.getByRole('link', { name: 'API keys' });
+  await expect(link).toHaveAttribute('href', 'obsidian://open?vault=ai-brain&file=Docs%2FExample%2FAPI%20keys');
+
+  // A [[wikilink]] needs the vault's name, set in Settings.
+  await item.getByRole('button', { name: 'Link Obsidian note' }).click();
+  await linkBox.fill('[[Example/Quickstart notes]]');
+  await linkBox.press('Enter');
+  await expect(item.getByRole('alert')).toContainText("set your vault's name in");
+  const [options] = await Promise.all([context.waitForEvent('page'), item.getByRole('alert').getByRole('button', { name: 'Settings' }).click()]);
+  await options.getByRole('textbox', { name: 'Vault name' }).fill('ai brain');
+  await expect(options.locator('#vault-saved')).toHaveText('Vault name saved');
+  // The panel re-renders on the settings change and keeps the link box open.
+  await linkBox.fill('[[Example/Quickstart notes]]');
+  await linkBox.press('Enter');
+  await expect(item.getByRole('link', { name: 'Quickstart notes' }))
+    .toHaveAttribute('href', 'obsidian://open?vault=ai%20brain&file=Example%2FQuickstart%20notes');
+  await expect(item.locator('.ob-link')).toHaveCount(2);
+
+  if (process.env.SCREENSHOT) {
+    await panel.setViewportSize({ width: 380, height: 640 });
+    await panel.locator('#hl-section').screenshot({ path: path.join(root, 'docs/sidepanel-notes.png') });
+  }
+
+  // Remove a link; remove the note: with neither, the highlight goes back to yellow.
+  await item.getByRole('button', { name: 'Remove link to API keys' }).click();
+  await expect(item.locator('.ob-link')).toHaveCount(1);
+  await item.getByRole('button', { name: 'Remove link to Quickstart notes' }).click();
+  await expect(item.locator('.ob-link')).toHaveCount(0);
+  await item.locator('.hl-note').click();
+  await area.fill('');
+  await area.press('Escape');
+  await expect(item).not.toHaveClass(/noted/);
+  await expect.poll(async () => (await stored())[0]).not.toHaveProperty('note');
+  await expect.poll(() => painted('drt-highlight')).toHaveLength(1);
+
+  // Right-click › Highlight and add a note: the panel opens that highlight's note editor.
+  await select('article > p:last-of-type', 'Legacy', 'supported.');
+  const res = await sw.evaluate(async (id) => globalThis.__drtTest.highlightWithNote(await chrome.tabs.get(id)), tabId);
+  expect(res.ok).toBe(true);
+  const second = panel.locator(`#hls .hl[data-id="${res.id}"]`);
+  await expect(second.getByRole('textbox', { name: /^Note on “Legacy callbacks/ })).toBeFocused();
+  await second.getByRole('textbox').fill('Migrate before v3.');
+  await second.getByRole('button', { name: 'Done' }).click();
+  await expect(second.locator('.hl-note')).toHaveText('Migrate before v3.');
+  expect(await sw.evaluate(() => chrome.storage.session.get('pendingNote'))).toEqual({});
+
+  // From another page the note and links are shown read-only.
+  await docs.goto(`${server.origin}/docs/api/`);
+  await panel.reload();
+  await panel.locator('#hl-other summary').click();
+  await expect(panel.locator('#hl-other .hl-note')).toHaveText('Migrate before v3.');
+  await expect(panel.locator('#hl-other').getByRole('button', { name: 'Edit note' })).toHaveCount(0);
+  await docs.goto(start);
+  await panel.reload();
+
+  // Features off in Settings hide the UI but keep the data.
+  const feature = (name) => options.getByRole('checkbox', { name, exact: true });
+  await feature('Notes on highlights').uncheck();
+  await expect(panel.locator('#hls .hl-note')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: /Add note|Edit note/ })).toHaveCount(0);
+  await expect.poll(() => painted('drt-highlight-noted')).toEqual([]);
+  await feature('Links to Obsidian notes').uncheck();
+  await expect(panel.getByRole('button', { name: 'Link Obsidian note' })).toHaveCount(0);
+  await expect(options.locator('#vault-section')).toBeHidden();
+  await feature('Notes on highlights').check();
+  await feature('Links to Obsidian notes').check();
+  await expect(panel.locator('#hls .hl-note')).toHaveText(['Migrate before v3.']);
+  await expect(options.getByRole('textbox', { name: 'Vault name' })).toHaveValue('ai brain');
+
+  await options.close();
+  await docs.close();
+  await panel.close();
+});
+
 test('dismiss a page as not interesting, and undo it', async () => {
   await sw.evaluate((origin) => chrome.storage.local.clear().then(() =>
     chrome.storage.local.set({ sites: { [origin]: { addedAt: Date.now() } } })), server.origin);
@@ -672,7 +798,7 @@ test('the Settings page turns features off and on without losing their data', as
   const [options] = await Promise.all([context.waitForEvent('page'), panel.getByRole('button', { name: 'Settings' }).click()]);
   await expect(options).toHaveURL(new RegExp(`chrome-extension://${extId}/src/options/options.html`));
   await expect(options.getByRole('heading', { name: 'Docs Read Tracker settings' })).toBeVisible();
-  const feature = (name) => options.getByRole('checkbox', { name });
+  const feature = (name) => options.getByRole('checkbox', { name, exact: true });
   for (const name of ["Marks in the site's menu", 'Sections', 'Highlights', 'Read later']) await expect(feature(name)).toBeChecked();
   await expect(options.locator('#sites li')).toHaveCount(1);
   await expect(options.locator('#sites li')).toContainText('127.0.0.1');

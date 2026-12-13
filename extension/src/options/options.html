@@ -23,6 +23,20 @@
       <p class="saved" id="saved" role="status" aria-live="polite"></p>
     </section>
 
+    <section aria-labelledby="vault-heading" id="vault-section">
+      <h2 id="vault-heading">Obsidian</h2>
+      <p class="muted">To link a note, paste its Obsidian link (in Obsidian, right-click the note › <strong>Copy Obsidian URL</strong>),
+        or type <code>[[Note name]]</code>. For <code>[[links]]</code>, the extension needs the name of your vault.</p>
+      <div class="card">
+        <div class="field">
+          <label for="vault">Vault name</label>
+          <input type="text" id="vault" autocomplete="off" spellcheck="false" placeholder="e.g. ai-brain" aria-describedby="vault-help">
+          <span class="sub" id="vault-help">Exactly as Obsidian shows it in the vault switcher. Links open that vault in the Obsidian app.</span>
+        </div>
+      </div>
+      <p class="saved" id="vault-saved" role="status" aria-live="polite"></p>
+    </section>
+
     <section aria-labelledby="sites-heading">
       <h2 id="sites-heading">Tracked sites</h2>
       <p class="muted">To track a new site, open one of its pages and click <strong>Track this site</strong> in the side panel.</p>

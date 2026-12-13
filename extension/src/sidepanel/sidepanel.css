@@ -178,6 +178,34 @@ ul.later { list-style: none; margin: 8px -8px 0; padding: 0; display: grid; gap:
 #hl-other summary { cursor: pointer; font-size: 12px; color: var(--muted); border-radius: 4px; }
 #hl-other h3 { font-size: 12px; font-weight: 500; margin: 10px 0 0; }
 #hl-other h3 a { color: var(--fg); }
+/* Highlights with a note or links: the same blue tone as on the page. */
+.hl.noted { border-left-color: var(--accent); background: light-dark(#e3f2fd, #10324d); }
+.hl .noted-mark { font-size: 12px; }
+.hl-note {
+  margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: var(--bg); white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px;
+}
+.hl-note[role="button"] { cursor: text; }
+.hl-note[role="button"]:hover { outline: 1px solid var(--line); }
+.editor { margin-top: 6px; display: grid; gap: 6px; }
+.note-edit, .link-input {
+  width: 100%; font: inherit; font-size: 12px; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--outline); border-radius: 6px; padding: 6px 8px;
+}
+.note-edit { resize: vertical; min-height: 72px; }
+.note-edit:focus-visible, .link-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.link-input[aria-invalid="true"] { border-color: var(--warn); }
+.editor-row { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.editor-row .saved { margin-inline-end: auto; font-size: 11px; color: var(--ok); }
+.form-error { margin: 0; font-size: 12px; color: var(--warn); }
+.form-error:empty { display: none; }
+.ob-links { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.ob-links li { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--line); border-radius: 100px; background: var(--bg); padding-inline-end: 2px; }
+.ob-link { display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px 2px 10px; color: var(--later); text-decoration: none; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 24px; }
+.ob-links li:not(:has(button)) .ob-link { padding-inline-end: 10px; }
+.ob-link:hover { text-decoration: underline; }
+.ob-icon { font-size: 9px; }
+.icon-btn.small { width: 22px; height: 22px; font-size: 11px; }
 kbd { font: 11px ui-monospace, monospace; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
 
 .dismissed-fold { margin-top: 8px; }

@@ -28,6 +28,12 @@ h2 { font-size: 15px; font-weight: 500; margin: 28px 0 4px; }
 .feature input { grid-row: 1 / span 2; grid-column: 2; align-self: center; width: 18px; height: 18px; margin: 0; cursor: pointer; }
 .saved { min-height: 1.5em; margin: 6px 0 -16px; font-size: 13px; color: var(--ok); }
 
+.field { display: grid; gap: 4px; padding: 12px 0; }
+.field label { font-weight: 500; }
+.field input { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--outline); border-radius: 8px; padding: 6px 10px; max-width: 320px; }
+.field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.field .sub { color: var(--muted); font-size: 12px; }
+code { font: 12px ui-monospace, monospace; background: var(--card); border-radius: 4px; padding: 1px 4px; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .rows li { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; }
 .rows li + li { border-top: 1px solid var(--line); }

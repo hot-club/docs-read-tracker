@@ -14,6 +14,10 @@ const FEATURES = [
     desc: 'Highlight text on the page with the button, the right-click menu or a shortcut, and find it again on your next visit.' },
   { key: 'readLater', name: 'Read later',
     desc: 'Flag pages (⚑) to come back to them, with a note, and see them first every time you visit the site.' },
+  { key: 'notes', name: 'Notes on highlights',
+    desc: 'Write a note in Markdown on any highlight. Highlights with a note get a blue tone on the page. Needs Highlights.' },
+  { key: 'obsidianLinks', name: 'Links to Obsidian notes',
+    desc: 'Link highlights to notes in your Obsidian vault and open them in Obsidian in one click. Needs Highlights.' },
 ];
 
 function el(tag, props = {}, ...children) {
@@ -36,6 +40,7 @@ function saved(text) {
 
 async function renderFeatures() {
   const settings = await getSettings();
+  $('vault-section').hidden = !settings.obsidianLinks;
   $('features').replaceChildren(...FEATURES.filter((f) => f.key in DEFAULT_SETTINGS).map((f) => {
     const box = el('input', { type: 'checkbox', id: `f-${f.key}`, 'aria-labelledby': `n-${f.key}`, 'aria-describedby': `d-${f.key}` });
     box.checked = Boolean(settings[f.key]);
@@ -78,6 +83,17 @@ async function renderShortcuts() {
     el('span', { class: 'grow' }, c.description),
     c.shortcut ? el('kbd', {}, c.shortcut) : el('span', { class: 'sub' }, 'Not set'))));
 }
+
+// Obsidian vault name: saved as you type.
+let vaultTimer = 0;
+$('vault').addEventListener('input', () => {
+  clearTimeout(vaultTimer);
+  vaultTimer = setTimeout(async () => {
+    await setSettings({ obsidianVault: $('vault').value.trim() });
+    $('vault-saved').textContent = $('vault').value.trim() ? 'Vault name saved' : 'Vault name cleared';
+  }, 400);
+});
+getSettings().then((s) => { $('vault').value = s.obsidianVault; });
 
 $('edit-shortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
 

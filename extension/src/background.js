@@ -6,11 +6,12 @@ import {
 import { extractFromTab } from './lib/extract.js';
 import { setBadge } from './lib/badge.js';
 import { markTab } from './lib/marks.js';
-import { applyHighlights, highlightSelection } from './lib/highlights.js';
+import { applyHighlights, highlightSelection, paintable } from './lib/highlights.js';
 import { splitSections, sectionStatuses, markSectionsInTab } from './lib/sections.js';
 
 const MENU_ID = 'highlight-selection';
 const LATER_MENU_ID = 'read-later-link';
+const NOTE_MENU_ID = 'highlight-with-note';
 
 // Clicking the toolbar icon opens the side panel.
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
@@ -44,6 +45,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
 chrome.runtime.onInstalled.addListener(() => syncMenu());
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === MENU_ID && tab) highlightSelection(tab).catch((e) => console.warn('highlight', e));
+  if (info.menuItemId === NOTE_MENU_ID && tab) {
+    // Opening the side panel needs the user's click: call it before anything is awaited.
+    chrome.sidePanel.open({ tabId: tab.id }).catch((e) => console.warn('open panel', e));
+    highlightSelection(tab, { withNote: true }).catch((e) => console.warn('highlight', e));
+  }
   if (info.menuItemId === LATER_MENU_ID && tab) toggleLaterFromLink(tab, info.linkUrl).catch((e) => console.warn('read later', e));
 });
 
@@ -52,6 +58,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 globalThis.__drtTest = {
   toggleLaterFromLink: (tab, linkUrl) => toggleLaterFromLink(tab, linkUrl),
   toggleLaterForTab: (tab) => toggleLaterForTab(tab),
+  highlightWithNote: (tab) => highlightSelection(tab, { withNote: true }),
 };
 
 async function toggleLaterFromLink(tab, linkUrl) {
@@ -96,6 +103,11 @@ function syncMenu() {
       await chrome.contextMenus.create({
         id: MENU_ID, title: 'Highlight selection', contexts: ['selection'], documentUrlPatterns: patterns,
       });
+      if (settings.notes) {
+        await chrome.contextMenus.create({
+          id: NOTE_MENU_ID, title: 'Highlight and add a note', contexts: ['selection'], documentUrlPatterns: patterns,
+        });
+      }
     }
     if (settings.readLater) {
       await chrome.contextMenus.create({
@@ -157,8 +169,8 @@ async function markSiteLinks(tabId, url) {
 
 /** Paint the saved highlights of the page open in a tab. */
 async function paintHighlights(tabId, url) {
-  const [all, { highlights }] = await Promise.all([getHighlights(originOf(url)), getSettings()]);
-  await applyHighlights(tabId, highlights ? all[normalizeUrl(url)]?.items ?? [] : []);
+  const [all, settings] = await Promise.all([getHighlights(originOf(url)), getSettings()]);
+  await applyHighlights(tabId, settings.highlights ? paintable(all[normalizeUrl(url)]?.items ?? [], settings) : []);
 }
 
 /** Mark the sections read (or changed since marked) next to their headings in the page. */

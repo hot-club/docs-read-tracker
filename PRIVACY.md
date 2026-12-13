@@ -13,11 +13,14 @@ For the sites you choose to track, the extension stores the following, only in y
 - Pages you dismiss: their URL, title and the date.
 - Pages you flag to read later: their URL, title, the date, and the note you write, if any.
 - Sections you mark as read: the section heading, a hash of its content and the date.
-- Your highlights: the highlighted text, a few words before and after it (to find it again), the page's URL and title, and the date.
+- Your highlights: the highlighted text, a few words before and after it (to find it again), the page's URL and title, the date, and the note and links to Obsidian notes you add to it, if any.
+- The name of your Obsidian vault, if you enter it in Settings (used only to build `obsidian://` links).
 
 ## What is sent
 
 Nothing. The extension makes no network requests and uses no analytics or third-party services.
+
+Links to Obsidian notes are `obsidian://` links: clicking one asks your operating system to open the note in the Obsidian app on your computer. The extension does not read or write your vault.
 
 ## Access to websites
 
