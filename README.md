@@ -13,10 +13,13 @@ A Chrome extension (Manifest V3) that keeps track of which documentation pages y
   - `!` (orange): changed since your last read.
   - `◐` (blue): partly read: you ticked some of its sections but have not marked the whole page as read.
   - No badge: not read yet, or the site is not tracked.
+- **Looks like Chrome.** The side panel follows the look of Chrome's own side panels (pill buttons, Chrome's colors, light and dark mode) with plain HTML and CSS, no UI library.
 - **Diff view.** The side panel lists new, removed and modified blocks. Modified blocks show word-level changes. Unchanged content is collapsed and you can expand it.
 - **Dismiss pages.** Looked at a page and it is not for you? Click **Dismiss (not interested)**. The badge shows a grey `✗`, content changes on that page are no longer reported, and you can undo it.
 - **Read single sections.** The side panel lists the page's sections (each heading and the content up to the next one) with a checkbox. Ticked sections get a `✓ read` label next to their heading in the page. If a ticked section's content changes later, it is flagged as changed in the panel and in the page, without affecting the rest.
 - **Partly read pages.** As soon as you tick one section of a page you have not marked as read, the page becomes *partly read*: a blue `◐` on the badge, in the site's menu and in the side panel's list of pages (with how many sections you have read, such as `2/5`). Marking the whole page as read replaces it; unticking every section clears it.
+
+  ![Side panel of a partly read page, light and dark](docs/sidepanel-partial.png) ![](docs/sidepanel-partial-dark.png)
 
   ![Side panel with the sections of a page, one changed](docs/sidepanel-sections.png)
 

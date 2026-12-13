@@ -428,6 +428,9 @@ test('a page with sections marked is partly read until it is marked as read', as
   if (process.env.SCREENSHOT) {
     await panel.setViewportSize({ width: 380, height: 520 });
     await panel.screenshot({ path: path.join(root, 'docs/sidepanel-partial.png') });
+    await panel.emulateMedia({ colorScheme: 'dark' });
+    await panel.screenshot({ path: path.join(root, 'docs/sidepanel-partial-dark.png') });
+    await panel.emulateMedia({ colorScheme: 'light' });
   }
 
   await docs.close();
