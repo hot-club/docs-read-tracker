@@ -45,8 +45,8 @@ Everything stays in your browser. The extension sends nothing to any server, has
 PERMISSIONS
 • "Read and change data on [site]": asked for one site at a time, only when you click "Track this site". Needed to read the page's text, compare it with the version you read, and add the marks and your highlights to the page.
 
-Open source: https://github.com/hot-club/docs-read-tracker
-Report a problem or suggest a feature: https://github.com/hot-club/docs-read-tracker/issues
+Open source: https://github.com/juanmaguitar/docs-read-tracker
+Report a problem or suggest a feature: https://github.com/juanmaguitar/docs-read-tracker/issues
 
 Version 1.9.0: notes on highlights, and links from highlights to Obsidian notes.
 ```
@@ -71,8 +71,8 @@ Version 1.9.0: notes on highlights, and links from highlights to Obsidian notes.
 The screenshots show the real extension running on the Chrome extension docs (developer.chrome.com). In the "What changed" shot, one paragraph of the sidePanel page was removed from the saved copy, so the diff shows it as new. Regenerate them with `node scripts/store-shots.mjs` (needs network access).
 
 **Official URL:** none (or verify a domain you own in Search Console).
-**Homepage URL:** https://hot-club.github.io/docs-read-tracker/
-**Support URL:** https://github.com/hot-club/docs-read-tracker/issues
+**Homepage URL:** https://juanmaguitar.github.io/docs-read-tracker/
+**Support URL:** https://github.com/juanmaguitar/docs-read-tracker/issues
 
 ## Privacy practices tab
 
@@ -115,7 +115,7 @@ Certify all three:
 - I do not use or transfer user data for purposes that are unrelated to my item's single purpose.
 - I do not use or transfer user data to determine creditworthiness or for lending purposes.
 
-**Privacy policy URL:** https://github.com/hot-club/docs-read-tracker/blob/main/PRIVACY.md
+**Privacy policy URL:** https://github.com/juanmaguitar/docs-read-tracker/blob/main/PRIVACY.md
 
 ## Distribution tab
 
